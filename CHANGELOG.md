@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [1.22.0] 2026-12-04
+
+This release changes scientific model predictions and asymmetric-error
+likelihoods. Fits using two-row measurement errors or mergernova
+`magnetar_heating="all_layers"` should be rerun. Other affected models are
+listed below; convergence checks remain important for precision analyses.
+
+Known limitations: zero shocked mass in the cocoon component and an aligned,
+zero-power SLSN engine can still produce non-finite photometry. Both limits
+are tracked by strict expected-failure tests, not accepted reference matches.
+
 ### Scientific model changes
 - Fix Gaussian likelihood handling of asymmetric error bars. Previously,
   upper and lower errors were incorrectly treated as two independent
@@ -124,6 +135,8 @@
   initial-energy conventions.
 - Correct the general-magnetar SLSN luminosity-prior lower bound from the
   unphysical `1e-40` to `1e40` erg/s in both photometric and bolometric models.
+
+**Full Changelog**: https://github.com/nikhil-sarin/redback/compare/v1.21.0...v1.22.0
 
 ## [1.21.0] 2026-11-15
 Version 1.21.0 release of redback
