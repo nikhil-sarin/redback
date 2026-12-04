@@ -219,6 +219,24 @@ class TestPhysicsCorrections(unittest.TestCase):
         near_limit = _shock_cooling(time, .01, 3e12, 1e49, delta=1. + 1e-8)
         np.testing.assert_allclose(near_limit.r_photosphere, limit.r_photosphere, rtol=1e-5)
 
+    def test_extinguished_shock_cooling_is_dark_without_invalid_temperature(self):
+        from redback.transient_models.shock_powered_models import _shock_cooling, shock_cooling
+        with np.errstate(invalid='raise', divide='raise'):
+            result = _shock_cooling(np.array([30., 100.]) * 86400,
+                                    .001, 3e12, 1e49, delta=1.)
+            flux = shock_cooling(np.array([30., 100.]), redshift=.01,
+                                 log10_mass=-3., log10_radius=np.log10(3e12),
+                                 log10_energy=49., delta=1.,
+                                 output_format='flux_density', frequency=5e14)
+            spectra = shock_cooling(np.array([30.]), redshift=.01,
+                                    log10_mass=-3., log10_radius=np.log10(3e12),
+                                    log10_energy=49., delta=1., output_format='spectra')
+        np.testing.assert_array_equal(result.lbol, 0.)
+        np.testing.assert_array_equal(result.temperature, 0.)
+        np.testing.assert_array_equal(flux, 0.)
+        self.assertTrue(np.all(np.isfinite(spectra.spectra)))
+        np.testing.assert_array_equal(spectra.spectra[-1].value, 0.)
+
     def test_mergernova_trapping_uses_cgs(self):
         from redback.transient_models.magnetar_driven_ejecta_models import _general_metzger_magnetar_driven_kilonova_model
         from redback import constants as c
@@ -3080,6 +3098,21 @@ class TestNickelMixingGridAndDiffusion(unittest.TestCase):
             time, **{**self.parameters, 'dense_resolution': 6400})
         mask = fine > 0.01 * np.max(fine)
         np.testing.assert_allclose(default[mask], fine[mask], rtol=0.005)
+
+    def test_transparent_shell_photometry_converges_without_step_clamp(self):
+        from redback.transient_models.supernova_models import nickelmixing
+
+        time = np.array([1., 10., 100.])
+        parameters = dict(mej=.5, esn=.4, kappa=.05, kappa_gamma=1e-4,
+                          f_nickel=.001, f_mixing=.001, temperature_floor=100.,
+                          redshift=.01, output_format='flux_density', frequency=1e14)
+        coarse = nickelmixing(time, dense_resolution=800, **parameters)
+        fine = nickelmixing(time, dense_resolution=6400, **parameters)
+        self.assertTrue(np.all(np.isfinite(coarse)))
+        self.assertTrue(np.all(np.isfinite(fine)))
+        # The old timestep-limited escape shifted the transparent late flux.
+        # Negligible pre-rise flux is not compared.
+        np.testing.assert_allclose(coarse[1:], fine[1:], rtol=2e-4, atol=0.)
 
     def test_transport_options(self):
         from redback.transient_models.supernova_models import nickelmixing_bolometric

@@ -85,7 +85,7 @@ def _ejecta_dynamics_and_interaction(time, mej, beta, ejecta_radius, kappa, n_is
         gamma = max(gamma, 1.0 + np.finfo(float).eps)
         radius = max(radius, np.finfo(float).tiny)
         volume = max(volume, np.finfo(float).tiny)
-        internal_energy = max(internal_energy, np.finfo(float).tiny)
+        internal_energy = max(internal_energy, 0.0)
         current_beta = np.sqrt(1 - gamma ** -2)
         doppler = 1 / (gamma * (1 - current_beta))
         comoving_time = doppler * t
@@ -643,7 +643,9 @@ def _general_metzger_magnetar_driven_kilonova_model(time, mej, vej, beta, kappa,
     :param thermalisation_efficiency: magnetar thermalisation efficiency only used if use_gamma_ray_opacity = False
     :param neutron_precursor_switch: whether to have neutron precursor emission, default True
     :param pair_cascade_switch: whether to account for pair cascade losses, default is True
-    :param magnetar_heating: whether magnetar heats all layers or just the bottom layer.
+    :param magnetar_heating: ``first_layer`` deposits engine power in the bottom
+        layer; ``all_layers`` distributes it in proportion to the evolved
+        shell mass intervals, conserving the total deposited power.
     :param vmax: maximum initial velocity of mass layers, default is 0.7c
     :return: named tuple with 'lorentz_factor', 'bolometric_luminosity', 'temperature',
                 'r_photosphere', 'kinetic_energy','erad_total', 'thermalisation_efficiency'
@@ -704,6 +706,7 @@ def _general_metzger_magnetar_driven_kilonova_model(time, mej, vej, beta, kappa,
     v_photosphere = np.zeros(time_len)
     v0_array = np.zeros(time_len)
     qdot_magnetar = np.zeros(time_len)
+    thermalisation_efficiencies = np.zeros(time_len)
     r_photosphere = np.zeros(time_len)
 
     if neutron_precursor_switch == True:
@@ -721,6 +724,7 @@ def _general_metzger_magnetar_driven_kilonova_model(time, mej, vej, beta, kappa,
 
     dt = np.diff(time)
     dm = np.abs(np.diff(m_array))
+    magnetar_weights = dm / np.sum(dm)
 
     #initial conditions
     energy_v[:, 0] = 0.5 * m_array*v_m**2
@@ -746,6 +750,7 @@ def _general_metzger_magnetar_driven_kilonova_model(time, mej, vej, beta, kappa,
         else:
             thermalisation_efficiency = kwargs["thermalisation_efficiency"]
         qdot_magnetar[ii] = thermalisation_efficiency * lsd[ii]
+        thermalisation_efficiencies[ii] = thermalisation_efficiency
 
         if magnetar_heating == 'all_layers':
             if neutron_precursor_switch:
@@ -755,7 +760,7 @@ def _general_metzger_magnetar_driven_kilonova_model(time, mej, vej, beta, kappa,
                 td_v[:-1, ii] = (kappa * m_array[:-1] * solar_mass * 3) / (4 * np.pi * v_m[:-1] * speed_of_light * time[ii] * beta)
             lum_rad[:-1, ii] = energy_v[:-1, ii] / (td_v[:-1, ii] + time[ii] * (v_m[:-1] / speed_of_light))
             if ii < time_len - 1:
-                energy_v[:-1, ii + 1] = (qdot_magnetar[ii] + edotr[:-1, ii] * dm * solar_mass - (energy_v[:-1, ii] / time[ii]) - lum_rad[:-1, ii]) * dt[ii] + energy_v[:-1, ii]
+                energy_v[:-1, ii + 1] = (qdot_magnetar[ii] * magnetar_weights + edotr[:-1, ii] * dm * solar_mass - (energy_v[:-1, ii] / time[ii]) - lum_rad[:-1, ii]) * dt[ii] + energy_v[:-1, ii]
 
         # first mass layer
         # only bottom layer i.e., 0'th mass layer gets magnetar contribution
@@ -812,7 +817,7 @@ def _general_metzger_magnetar_driven_kilonova_model(time, mej, vej, beta, kappa,
         r_photosphere=r_photosphere,
         kinetic_energy=(lorentz_factor - 1) * m0 * speed_of_light ** 2,
         erad_total=np.trapezoid(bolometric_luminosity, x=time),
-        thermalisation_efficiency=qdot_magnetar / lsd,
+        thermalisation_efficiency=thermalisation_efficiencies,
     )
 
 @citation_wrapper('https://ui.adsabs.harvard.edu/abs/2017LRR....20....3M/abstract')
@@ -835,7 +840,8 @@ def metzger_magnetar_driven_kilonova_model(time, redshift, mej, vej, beta, kappa
     :param ejecta albedo: ejecta albedo; default is 0.5
     :param pair_cascade_fraction: fraction of magnetar luminosity lost to pair cascades; default is 0.05
     :param neutron_precursor_switch: whether to have neutron precursor emission, default True
-    :param magnetar_heating: whether magnetar heats all layers or just the bottom layer. default first layer only
+    :param magnetar_heating: ``first_layer`` (default) heats only the bottom
+        layer; ``all_layers`` distributes the same total power by shell mass.
     :param vmax: maximum initial velocity of mass layers, default is 0.7c
     :param frequency: Required if output_format is 'flux_density'.
         frequency to calculate - Must be same length as time array or a single number).
@@ -884,7 +890,8 @@ def general_metzger_magnetar_driven(time, redshift, mej, vej, beta, kappa_r, l0,
     :param pair_cascade_fraction: fraction of magnetar luminosity lost to pair cascades; default is 0.05
     :param neutron_precursor_switch: whether to have neutron precursor emission, default true
     :param pair_cascade_switch: whether to account for pair cascade losses, default is True
-    :param magnetar_heating: whether magnetar heats all layers or just the bottom layer. default first layer only
+    :param magnetar_heating: ``first_layer`` (default) heats only the bottom
+        layer; ``all_layers`` distributes the same total power by shell mass.
     :param vmax: maximum initial velocity of mass layers, default is 0.7c
     :param frequency: Required if output_format is 'flux_density'.
         frequency to calculate - Must be same length as time array or a single number).
@@ -934,7 +941,8 @@ def general_metzger_magnetar_driven_thermalisation(time, redshift, mej, vej, bet
     :param pair_cascade_fraction: fraction of magnetar luminosity lost to pair cascades; default is 0.05
     :param neutron_precursor_switch: whether to have neutron precursor emission, default true
     :param pair_cascade_switch: whether to account for pair cascade losses, default is True
-    :param magnetar_heating: whether magnetar heats all layers or just the bottom layer. default first layer only
+    :param magnetar_heating: ``first_layer`` (default) heats only the bottom
+        layer; ``all_layers`` distributes the same total power by shell mass.
     :param vmax: maximum initial velocity of mass layers, default is 0.7c
     :param frequency: Required if output_format is 'flux_density'.
         frequency to calculate - Must be same length as time array or a single number).
@@ -985,7 +993,8 @@ def general_metzger_magnetar_driven_evolution(time, redshift, mej, vej, beta, ka
     :param pair_cascade_fraction: fraction of magnetar luminosity lost to pair cascades; default is 0.05
     :param neutron_precursor_switch: whether to have neutron precursor emission, default true
     :param pair_cascade_switch: whether to account for pair cascade losses, default is True
-    :param magnetar_heating: whether magnetar heats all layers or just the bottom layer. default first layer only
+    :param magnetar_heating: ``first_layer`` (default) heats only the bottom
+        layer; ``all_layers`` distributes the same total power by shell mass.
     :param vmax: maximum initial velocity of mass layers, default is 0.7c
     :param frequency: Required if output_format is 'flux_density'.
         frequency to calculate - Must be same length as time array or a single number).

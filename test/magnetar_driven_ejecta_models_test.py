@@ -7,6 +7,7 @@ import numpy as np
 from redback.constants import day_to_s, speed_of_light
 from redback.transient_models.magnetar_driven_ejecta_models import (
     _ejecta_dynamics_and_interaction,
+    _general_metzger_magnetar_driven_kilonova_model,
 )
 from redback.transient_models.magnetar_models import magnetar_only
 from redback.utils import velocity_from_lorentz_factor
@@ -106,6 +107,21 @@ class TestEjectaDynamics(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "strictly between zero and one"):
             self.evaluate(time, beta=1.0)
 
+    def test_cold_unheated_ejecta_remain_dark_and_coast(self):
+        time = np.geomspace(1., 1e6, 100)
+        beta, radius = .02, 1e11
+        result = _ejecta_dynamics_and_interaction(
+            time=time, mej=1., beta=beta, ejecta_radius=radius, kappa=.1,
+            n_ism=0., magnetar_luminosity=np.zeros_like(time),
+            initial_internal_energy=0., use_r_process=False,
+            pair_cascade_switch=False, use_gamma_ray_opacity=False,
+            thermalisation_efficiency=1.)
+        np.testing.assert_array_equal(result.bolometric_luminosity, 0.)
+        np.testing.assert_array_equal(result.comoving_temperature, 0.)
+        np.testing.assert_allclose(result.lorentz_factor, 1 / np.sqrt(1 - beta**2))
+        expected_radius = radius + beta * speed_of_light / (1 - beta) * (time - time[0])
+        np.testing.assert_allclose(result.radius, expected_radius, rtol=1e-10)
+
     def test_default_solver_handles_late_time_internal_energy_boundary(self):
         time = np.geomspace(1.0, 1.0e8, 1000)
         result = _ejecta_dynamics_and_interaction(
@@ -126,6 +142,32 @@ class TestEjectaDynamics(unittest.TestCase):
 
         self.assertTrue(np.all(np.isfinite(result.bolometric_luminosity)))
         self.assertTrue(np.all(result.bolometric_luminosity >= 0.0))
+
+
+class TestMergernovaEnergyBudget(unittest.TestCase):
+
+    def test_all_layers_do_not_multiply_engine_energy(self):
+        time = np.geomspace(.01, 1e7, 4000)
+        power = magnetar_only(time, l0=1e45, tau=1e5, nn=3.)
+        parameters = dict(
+            time=time, mej=.05, vej=.2, beta=3., kappa=1.,
+            use_gamma_ray_opacity=True, kappa_gamma=.1,
+            magnetar_heating='all_layers', pair_cascade_switch=False,
+            neutron_precursor_switch=False)
+        result = _general_metzger_magnetar_driven_kilonova_model(
+            magnetar_luminosity=power, **parameters)
+        control = _general_metzger_magnetar_driven_kilonova_model(
+            magnetar_luminosity=np.zeros_like(time), **parameters)
+        # Integral of L0 (1 + t/tau)^-2; radiation cannot exceed engine
+        # input plus the otherwise identical unheated ejecta's emission.
+        engine_energy = 1e50 * (1 / (1 + time[0] / 1e5) - 1 / (1 + time[-1] / 1e5))
+        deposited_energy = np.trapezoid(power * result.thermalisation_efficiency, x=time)
+        self.assertLessEqual(deposited_energy, engine_energy)
+        excess = result.erad_total - control.erad_total
+        self.assertGreater(excess, 0.)
+        self.assertLess(excess, deposited_energy)
+        self.assertTrue(np.all(np.isfinite(result.bolometric_luminosity)))
+        self.assertTrue(np.all(result.bolometric_luminosity >= 0.))
 
 
 class TestGeneralMagnetarDrivenSupernova(unittest.TestCase):

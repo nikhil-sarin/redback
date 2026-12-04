@@ -657,7 +657,10 @@ def _shock_cooling(time, mass, radius, energy, **kwargs):
     exponent = -x if delta == 1 else -np.log1p((delta - 1) * x) / (delta - 1)
     r_photosphere[late] = np.exp(exponent) * vt * time[late]
 
-    sigmaT4 = lbol / (4 * np.pi * r_photosphere**2)
+    # Once emission underflows to zero, the photospheric radius may also be
+    # zero. This is a dark solution, not an undefined temperature.
+    sigmaT4 = np.divide(lbol, 4 * np.pi * r_photosphere**2,
+                       out=np.zeros_like(lbol), where=lbol != 0)
     temperature = np.power(sigmaT4 / cc.sigma_sb, 0.25)
 
     output = namedtuple('output', ['lbol', 'r_photosphere', 'temperature', 'td'])
@@ -753,9 +756,14 @@ def shock_cooling(time, redshift, log10_mass, log10_radius, log10_energy, **kwar
         frequency = kwargs['frequency']
         frequency, time = calc_kcorrected_properties(frequency=frequency, redshift=redshift, time=time)
         output = _shock_cooling(time*cc.day_to_s, mass=mass, radius=radius, energy=energy, **kwargs)
-        flux_density = sed.blackbody_to_flux_density(temperature=output.temperature, r_photosphere=output.r_photosphere,
-                                             dl=dl, frequency=frequency)
-        return flux_density.to(uu.mJy).value * (1 + redshift)
+        emitting = output.lbol != 0
+        flux_density = np.zeros_like(output.lbol)
+        frequency = np.broadcast_to(frequency, output.lbol.shape)
+        flux_density[emitting] = sed.blackbody_to_flux_density(
+            temperature=output.temperature[emitting],
+            r_photosphere=output.r_photosphere[emitting], dl=dl,
+            frequency=frequency[emitting]).to(uu.mJy).value
+        return flux_density * (1 + redshift)
     else:
         time_temp = get_optimal_time_array(1e-1, 30, 100)
         lambda_observer_frame = kwargs.get('lambda_array', np.geomspace(100, 60000, 100))
@@ -764,9 +772,12 @@ def shock_cooling(time, redshift, log10_mass, log10_radius, log10_energy, **kwar
         frequency, time = calc_kcorrected_properties(frequency=lambda_to_nu(lambda_observer_frame),
                                                      redshift=redshift, time=time_observer_frame)
         output = _shock_cooling(time=time * cc.day_to_s, mass=mass, radius=radius, energy=energy, **kwargs)
-        spectra = blackbody_to_spectrum(
-            temperature=output.temperature,
-            r_photosphere=output.r_photosphere,
+        emitting = output.lbol != 0
+        spectra = np.zeros((len(time), len(lambda_observer_frame))) * (
+            uu.erg / uu.cm**2 / uu.s / uu.Angstrom)
+        spectra[emitting] = blackbody_to_spectrum(
+            temperature=output.temperature[emitting],
+            r_photosphere=output.r_photosphere[emitting],
             frequency=frequency[:, None],
             dl=dl,
             redshift=redshift,
