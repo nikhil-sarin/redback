@@ -813,7 +813,7 @@ class TestSamplerValidationAndFallbacks(unittest.TestCase):
             has_upper_limits=True, name="test")
         transient.get_filtered_data_with_limits.return_value = (
             np.array([1.0, 2.0]), None, np.array([3.0, np.nan]),
-            np.array([0.1, np.nan]), np.array([True, False]))
+            np.array([[0.1, np.nan], [0.2, np.nan]]), np.array([True, False]))
         model = MagicMock(__name__="model")
         _fit_optical_transient(
             transient, model, ".", "test", prior={},
@@ -821,6 +821,7 @@ class TestSamplerValidationAndFallbacks(unittest.TestCase):
             plot=False, clean=True)
         np.testing.assert_array_equal(gaussian.call_args.kwargs["x"], [1.0])
         np.testing.assert_array_equal(gaussian.call_args.kwargs["y"], [3.0])
+        np.testing.assert_array_equal(gaussian.call_args.kwargs["sigma"], [[0.1], [0.2]])
 
     @patch("redback.sampler._run_fit_backend")
     @patch("redback.sampler.GaussianLikelihoodWithUpperLimits")

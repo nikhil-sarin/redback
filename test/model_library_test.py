@@ -4,12 +4,15 @@ Unit tests for the Redback plugin system and model_library.
 
 import types
 import unittest
+from inspect import getmembers, isfunction
 from unittest.mock import patch, Mock
 
 import redback.model_library as ml
 from redback.model_metadata import ModelMetadata
 from redback.model_metadata import coerce_model_metadata
 from redback.model_metadata import validate_model_metadata
+from redback.transient_models import supernova_models
+from redback.transient_models.extinction_models import _get_correct_function
 from redback.utils import get_functions_dict
 
 
@@ -21,6 +24,44 @@ class TestBuiltinModelsLoaded(unittest.TestCase):
 
     def test_known_model_present(self):
         self.assertIn('arnett', ml.all_models_dict)
+
+    def test_builtin_helpers_and_imports_are_not_models(self):
+        for name in ('_csm_engine', 'bands_to_frequency', 'citation_wrapper',
+                     'csm_truncation_shock'):
+            self.assertNotIn(name, ml.all_models_dict)
+
+    def test_afterglow_subpackage_models_are_registered(self):
+        for name in ('tophat', 'gaussian_redback', 'vegas_tophat'):
+            self.assertIn(name, ml.modules_dict['afterglow_models'])
+
+    def test_supernova_model_reexports_resolve_through_extinction(self):
+        for name in ('exponential_powerlaw', 'fallback_lbol', 'magnetar_only',
+                     'basic_magnetar', 'shocked_cocoon_csm_bolometric',
+                     'shocked_cocoon_csm'):
+            with self.subTest(model=name):
+                model = getattr(supernova_models, name)
+                self.assertIs(model, ml.modules_dict['supernova_models'].get(name))
+                self.assertIs(model, _get_correct_function(name, 'supernova'))
+                self.assertIs(model, ml.all_models_dict[name])
+
+    def test_supernova_local_models_resolve_through_extinction(self):
+        local_models = {
+            name: func for name, func in getmembers(supernova_models, isfunction)
+            if not name.startswith('_') and func.__module__ == supernova_models.__name__
+        }
+        self.assertIn('arnett', local_models)
+        for name, model in local_models.items():
+            with self.subTest(model=name):
+                self.assertIs(model, _get_correct_function(name, 'supernova'))
+
+    def test_supernova_helpers_are_excluded_from_extinction_lookup(self):
+        for name in ('_shocked_cocoon_csm', 'citation_wrapper',
+                     'calc_kcorrected_properties', 'flux_density_to_spectrum',
+                     'isfunction', 'namedtuple', 'brentq'):
+            with self.subTest(helper=name):
+                self.assertNotIn(name, ml.all_models_dict)
+                with self.assertRaisesRegex(ValueError, 'not found'):
+                    _get_correct_function(name, 'supernova')
 
     def test_all_model_values_callable(self):
         for name, func in ml.all_models_dict.items():
@@ -141,6 +182,29 @@ class TestBuiltinModelsLoaded(unittest.TestCase):
         self.assertEqual(("flux", "magnitude"), metadata.output_formats)
         self.assertEqual(("redshift",), metadata.required_kwargs)
         self.assertEqual((), metadata.optional_dependencies)
+
+
+class TestExplicitModelExports(unittest.TestCase):
+    def test_all_is_exhaustive_and_allows_reexports_in_both_discovery_modes(self):
+        module = types.ModuleType('example.models')
+
+        def local_model():
+            pass
+
+        def imported_model():
+            pass
+
+        local_model.__module__ = module.__name__
+        module.local_model = local_model
+        module.imported_model = imported_model
+        module.non_function = 'not a model'
+        module.__all__ = ['imported_model', 'non_function']
+
+        for public_only in (False, True):
+            with self.subTest(public_only=public_only):
+                self.assertEqual(
+                    {'imported_model': imported_model},
+                    get_functions_dict(module, public_only=public_only)['models'])
 
 
 class TestPluginModelCollisionWarning(unittest.TestCase):

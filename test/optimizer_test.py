@@ -63,6 +63,19 @@ def test_mle_recovers_quadratic_optimum(tmp_path):
     assert transient.plot_lightcurve.call_args.kwargs["random_models"] == 1
 
 
+def test_mle_rejects_nan_model_region(tmp_path):
+    from redback.likelihoods import GaussianLikelihood
+    def model(time, amplitude):
+        return np.full_like(time, np.nan if amplitude < 0 else amplitude)
+    likelihood = GaussianLikelihood(
+        x=np.array([1., 2., 3.]), y=np.ones(3), sigma=2., function=model)
+    result = run_point_estimation(
+        likelihood=likelihood, priors=bilby.prior.PriorDict({'amplitude': bilby.prior.Uniform(-2, 2)}),
+        fit_method='mle', label='finite_mle', outdir=tmp_path,
+        optimizer_kwargs=_optimizer_kwargs())
+    assert result.point_estimate['amplitude'] == pytest.approx(1., abs=1e-4)
+
+
 def test_nonuniform_prior_shifts_map_from_mle(tmp_path):
     priors = bilby.prior.PriorDict(
         {

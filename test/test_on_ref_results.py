@@ -3,11 +3,15 @@ runs. This is a change detection test to ensure nothing is broken when making
 changes to the code."""
 
 import os
+import tempfile
+
+import numpy as np
+from astropy.table import Table
 import redback
 import unittest
 
 from bilby.core.prior import PriorDict
-from redback.test_utils.ref_data_utils import assert_matches_ref_data
+from redback.test_utils.ref_data_utils import assert_matches_ref_data, make_ref_data
 
 _dirname = os.path.dirname(__file__)
 
@@ -52,6 +56,36 @@ class TestPackageData(unittest.TestCase):
 
 
 class TestOnReferenceData(unittest.TestCase):
+
+    def test_generator_rejects_nonfinite_output_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "reference.ecsv")
+            make_ref_data(lambda value: [value], {"value": [1.0]}, {}, filename)
+            with open(filename, 'rb') as stream:
+                original = stream.read()
+            for bad in (np.nan, np.inf, -np.inf):
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Nonfinite"):
+                    make_ref_data(lambda value: [value, bad], {"value": [1.0]}, {}, filename)
+                with open(filename, 'rb') as stream:
+                    self.assertEqual(stream.read(), original)
+
+    def test_comparison_rejects_nonfinite_actual_reference_or_both(self):
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "reference.ecsv")
+            for bad in (np.nan, np.inf, -np.inf):
+                for actual, reference in ((bad, 1.0), (1.0, bad), (bad, bad)):
+                    with self.subTest(actual=actual, reference=reference):
+                        Table({'value': [1.0], 'results': [[reference]]}).write(
+                            filename, format='ascii.ecsv', overwrite=True)
+                        with self.assertRaisesRegex(AssertionError, "Nonfinite"):
+                            assert_matches_ref_data(lambda value: [actual], filename)
+
+    def test_finite_reference_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "reference.ecsv")
+            model = lambda value: np.array([value, 2 * value])
+            make_ref_data(model, {"value": [0.0, 1.0]}, {}, filename)
+            assert_matches_ref_data(model, filename)
 
     def test_tophat_redback_ref_data(self):
         """Test the tophat_redback model against reference data.

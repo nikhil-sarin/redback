@@ -30,6 +30,45 @@ More advanced likelihoods
 - MixtureLikelihood - A mixture likelihood with two Gaussian components, assumes each data point either comes from one Gaussian that is consistent with the model or an outlier Gaussian.
   Provides a probabilistic estimate of each data points probability of being an outlier. Please look at the examples for more details.
 
+Non-finite likelihood results
+-----------------------------
+
+Non-finite numerical log-likelihood results (NaN or either infinity) are
+returned as :code:`-np.inf`, rejecting the parameter point. They are not
+converted to zero or the largest representable floating-point value.
+Finite positive log likelihoods remain valid: a probability density need not
+be less than one. Exceptions raised by models still propagate; this numerical
+check does not introduce exception interception or hidden prior constraints.
+
+Asymmetric Gaussian errors
+--------------------------
+
+:code:`GaussianLikelihood` accepts a scalar uncertainty, one uncertainty per
+observation, or a :code:`(2, N)` array ordered :code:`[positive, negative]`, as
+used by the Swift afterglow loader. Two-row uncertainties now use a normalized
+split normal. Both rows contain positive error magnitudes, not signed offsets.
+With :math:`d_i = m_i-y_i`, use :math:`s_i=s_{+,i}` when the
+model is above the data and :math:`s_i=s_{-,i}` when it is below:
+
+.. math::
+
+    \ln L = \sum_i \left[\ln\frac{\sqrt{2/\pi}}{s_{+,i}+s_{-,i}}
+               -\frac{d_i^2}{2s_i^2}\right].
+
+The normalization is continuous across zero residual. Equal positive and
+negative widths reduce to a single ordinary Gaussian, not two measurements.
+Scalar and one-dimensional uncertainties retain their ordinary Gaussian
+meaning. The Gaussian detection term in the upper-limit likelihood follows
+the same convention; its upper-limit term still uses the limit value and
+:code:`upper_limit_sigma`.
+
+This is a behaviour change for two-row errors. Previously, broadcasting
+counted both rows as independent measurements of the same datum, narrowing
+the effective uncertainty by :math:`\sqrt{2}` even for equal rows. Fits and
+evidences using asymmetric errors should be recomputed. A split normal is
+still an approximation when only interval endpoints, rather than a full
+measurement likelihood, are available.
+
 Write your own likelihood
 -------------------------
 
