@@ -39,6 +39,100 @@ class ModelExceptionPropagationTest(unittest.TestCase):
                         likelihood.log_likelihood()
 
 
+class NonFiniteLikelihoodTest(unittest.TestCase):
+    def test_nan_parameter_regions_never_outrank_finite_models(self):
+        classes = (
+            likelihoods.GaussianLikelihood, likelihoods.GaussianLikelihoodOnMagnitudeFlux,
+            likelihoods.GaussianLikelihoodWithUpperLimits, likelihoods.StudentTLikelihood,
+            likelihoods.MixtureGaussianLikelihood, likelihoods.GaussianLikelihoodQuadratureNoise,
+            likelihoods.GaussianLikelihoodWithFractionalNoise,
+            likelihoods.GaussianLikelihoodWithSystematicNoise,
+            likelihoods.GaussianLikelihoodUniformXErrors,
+            likelihoods.GaussianLikelihoodQuadratureNoiseNonDetections)
+        for cls in classes:
+            def model(time, amplitude, **kwargs):
+                result = np.asarray(time, dtype=float).copy()
+                if amplitude < 0:
+                    result[-1] = np.nan
+                return result
+            kwargs = dict(x=np.array([1., 2., 3.]), y=np.array([1., 2., 3.]),
+                          sigma=2., function=model)
+            if cls in (likelihoods.GaussianLikelihoodQuadratureNoise,
+                       likelihoods.GaussianLikelihoodWithFractionalNoise,
+                       likelihoods.GaussianLikelihoodWithSystematicNoise,
+                       likelihoods.GaussianLikelihoodQuadratureNoiseNonDetections):
+                kwargs['sigma_i'] = kwargs.pop('sigma')
+            if cls is likelihoods.GaussianLikelihoodUniformXErrors:
+                kwargs['bin_size'] = 1.
+            if cls is likelihoods.GaussianLikelihoodWithUpperLimits:
+                kwargs['detections'] = np.array([True, True, False])
+            if cls is likelihoods.GaussianLikelihoodQuadratureNoiseNonDetections:
+                kwargs['upperlimit_kwargs'] = {'flux': 10.}
+            with self.subTest(likelihood=cls):
+                likelihood = cls(**kwargs)
+                likelihood.parameters.update(amplitude=1., sigma=2.)
+                good = likelihood.log_likelihood()
+                self.assertTrue(np.isfinite(good))
+                bad = likelihood.log_likelihood({'amplitude': -1.})
+                self.assertEqual(bad, -np.inf)
+                self.assertLess(bad, good)
+
+    def test_nonfinite_scalar_results_are_rejected(self):
+        for value in (np.nan, np.inf, -np.inf):
+            self.assertEqual(likelihoods._finite_log_likelihood(value), -np.inf)
+        self.assertEqual(likelihoods._finite_log_likelihood(3.), 3.)
+
+    def test_poisson_preserves_valid_zero_rates_and_rejects_nan(self):
+        def model(time, amplitude, **kwargs):
+            return np.full_like(time, amplitude)
+        likelihood = likelihoods.PoissonLikelihood(
+            time=np.array([1., 2.]), counts=np.array([0., 0.]),
+            function=model, dt=1.)
+        likelihood.parameters.update(amplitude=0., background_rate=0.)
+        self.assertEqual(likelihood.log_likelihood(), 0.)
+        self.assertEqual(likelihood.log_likelihood({'amplitude': np.nan}), -np.inf)
+        self.assertEqual(likelihood.log_likelihood({'amplitude': np.inf}), -np.inf)
+        likelihood.y = np.array([0., 1.])
+        self.assertEqual(likelihood.log_likelihood({'amplitude': 0.}), -np.inf)
+
+
+class AsymmetricGaussianLikelihoodTest(unittest.TestCase):
+    def test_split_normal_selects_correct_side_and_normalisation(self):
+        res = np.array([-2., 2., 0.])
+        widths = np.array([[4., 4., 4.], [1., 1., 1.]])
+        expected = 3 * np.log(np.sqrt(2 / np.pi) / 5) - .5 * ((2 / 4) ** 2 + 2 ** 2)
+        self.assertAlmostEqual(likelihoods.GaussianLikelihood._gaussian_log_likelihood(res, widths), expected)
+
+    def test_equal_sides_reduce_to_one_gaussian(self):
+        from scipy.stats import norm
+        res = np.array([-1., 0., 2.])
+        widths = np.array([2., 3., 4.])
+        result = likelihoods.GaussianLikelihood._gaussian_log_likelihood(res, np.stack([widths, widths]))
+        self.assertAlmostEqual(result, np.sum(norm.logpdf(res, scale=widths)))
+
+    def test_split_normal_integrates_to_one_and_is_continuous(self):
+        from scipy.integrate import quad
+        widths = np.array([[4.], [1.]])
+        def density(prediction):
+            return np.exp(likelihoods.GaussianLikelihood._gaussian_log_likelihood(np.array([-prediction]), widths))
+        area = quad(density, -np.inf, 0.)[0] + quad(density, 0., np.inf)[0]
+        self.assertAlmostEqual(area, 1., places=10)
+        self.assertAlmostEqual(density(-1e-8), density(1e-8), places=12)
+
+    def test_upper_limits_slice_asymmetric_errors_along_observation_axis(self):
+        def model(time, **kwargs):
+            return np.array([2., 2., 2.])
+        sigma = np.array([[2., np.nan, 3.], [1., np.nan, 1.]])
+        likelihood = likelihoods.GaussianLikelihoodWithUpperLimits(
+            x=np.arange(3), y=np.array([1., 3., 4.]), sigma=sigma,
+            function=model, detections=np.array([True, False, True]))
+        expected = likelihoods.GaussianLikelihood._gaussian_log_likelihood(
+            np.array([-1., 2.]), sigma[:, [0, 2]])
+        expected += likelihood._upper_limit_log_likelihood(likelihood.y, model(None))
+        self.assertAlmostEqual(likelihood.log_likelihood(), expected)
+        self.assertTrue(np.isfinite(likelihood.noise_log_likelihood()))
+
+
 class GaussianLikelihoodTest(unittest.TestCase):
 
     def setUp(self):
@@ -243,7 +337,7 @@ class GaussianLikelihoodQuadratureNoiseTest(unittest.TestCase):
 
     def test_log_l_value(self):
         expected = -3 * np.log(2 * np.pi * np.sqrt(2) ** 2) / 2
-        self.assertEqual(expected, self.likelihood.log_likelihood())
+        self.assertAlmostEqual(expected, self.likelihood.log_likelihood(), places=12)
 
     def test_noise_log_l_value(self):
         with mock.patch("redback.likelihoods.GaussianLikelihood._gaussian_log_likelihood") as m:
@@ -287,10 +381,10 @@ class GaussianLikelihoodQuadratureNoiseNonDetectionsTest(unittest.TestCase):
 
     def test_log_likelihood_y_value(self):
         expected = -3 * np.log(2 * np.pi * np.sqrt(2) ** 2) / 2
-        self.assertEqual(expected, self.likelihood.log_likelihood_y())
+        self.assertAlmostEqual(expected, self.likelihood.log_likelihood_y(), places=12)
 
     def test_log_likelihood_upper_limit_exceed(self):
-        self.assertEqual(np.nan_to_num(-np.inf), self.likelihood.log_likelihood_upper_limit())
+        self.assertEqual(-np.inf, self.likelihood.log_likelihood_upper_limit())
 
     def test_log_likelihood_upper_limit(self):
         new_upper_limit = 5
@@ -299,7 +393,7 @@ class GaussianLikelihoodQuadratureNoiseNonDetectionsTest(unittest.TestCase):
         self.assertEqual(expected, self.likelihood.log_likelihood_upper_limit())
 
     def test_log_likelihood_exceed(self):
-        self.assertEqual(np.nan_to_num(-np.inf), self.likelihood.log_likelihood())
+        self.assertEqual(-np.inf, self.likelihood.log_likelihood())
 
     def test_log_likelihood(self):
         new_upper_limit = 5
@@ -307,7 +401,7 @@ class GaussianLikelihoodQuadratureNoiseNonDetectionsTest(unittest.TestCase):
         expected_y = -3 * np.log(2 * np.pi * np.sqrt(2) ** 2) / 2
         expected_upper_limit = -3*np.log(new_upper_limit)
         expected = expected_y + expected_upper_limit
-        self.assertEqual(expected, self.likelihood.log_likelihood())
+        self.assertAlmostEqual(expected, self.likelihood.log_likelihood(), places=12)
 
 
 class GRBGaussianLikelihoodTest(unittest.TestCase):

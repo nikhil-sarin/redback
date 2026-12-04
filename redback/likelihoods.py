@@ -3,9 +3,14 @@ from typing import Any, Union
 import warnings
 
 import bilby
-from scipy.special import gammaln, erf
+from scipy.special import gammaln, erf, xlogy
 from redback.utils import calc_flux_density_from_ABmag, logger
 from bilby.core.prior import DeltaFunction, Constraint
+
+
+def _finite_log_likelihood(value):
+    """Reject non-finite numerical results without intercepting model errors."""
+    return float(value) if np.isfinite(value) else -np.inf
 
 
 class _RedbackParameterStore:
@@ -161,7 +166,9 @@ class GaussianLikelihood(_RedbackLikelihood):
         :type x: np.ndarray
         :param y: The y values.
         :type y: np.ndarray
-        :param sigma: The standard deviation of the noise.
+        :param sigma: Standard deviation, or shape (2, N) positive/negative
+            error widths. Two-row errors use a normalized split normal, with
+            the positive width when the model lies above the observation.
         :type sigma: Union[float, None, np.ndarray]
         :param function:
             The python function to fit to the data. Note, this must take the
@@ -195,14 +202,12 @@ class GaussianLikelihood(_RedbackLikelihood):
     def sigma(self, sigma: Union[float, None, np.ndarray]) -> None:
         if sigma is None:
             self._sigma = sigma
-        elif isinstance(sigma, float) or isinstance(sigma, int):
-            self._sigma = sigma
-        elif len(sigma) == self.n:
-            self._sigma = sigma
-        elif sigma.shape == ((2, len(self.x))):
-            self._sigma = sigma
         else:
-            raise ValueError('Sigma must be either float or array-like x.')
+            sigma = np.asarray(sigma, dtype=float)
+            if sigma.ndim == 0 or sigma.shape in ((self.n,), (2, self.n)):
+                self._sigma = sigma.item() if sigma.ndim == 0 else sigma
+            else:
+                raise ValueError('Sigma must be scalar or have shape (N,) or (2, N).')
 
     @property
     def model_output(self) -> np.ndarray:
@@ -231,11 +236,24 @@ class GaussianLikelihood(_RedbackLikelihood):
         :rtype: float
         """
         self._update_parameters(parameters)
-        return np.nan_to_num(self._gaussian_log_likelihood(res=self.residual, sigma=self.sigma))
+        return _finite_log_likelihood(self._gaussian_log_likelihood(res=self.residual, sigma=self.sigma))
 
     @staticmethod
     def _gaussian_log_likelihood(res: np.ndarray, sigma: Union[float, np.ndarray]) -> Any:
-        return np.sum(- (res / sigma) ** 2 / 2 - np.log(2 * np.pi * sigma ** 2) / 2)
+        res = np.asarray(res)
+        sigma = np.asarray(sigma)
+        if not np.all(np.isfinite(res)) or not np.all(np.isfinite(sigma)) or np.any(sigma <= 0):
+            return -np.inf
+        if sigma.ndim == 2:
+            # res = data - model, with widths ordered [positive, negative].
+            width = np.where(res < 0, sigma[0], sigma[1])
+            log_norm = .5 * np.log(2 / np.pi) - np.logaddexp(np.log(sigma[0]), np.log(sigma[1]))
+        else:
+            width = sigma
+            log_norm = -.5 * np.log(2 * np.pi) - np.log(sigma)
+        with np.errstate(over='ignore'):
+            value = np.sum(-.5 * (res / width) ** 2 + log_norm)
+        return _finite_log_likelihood(value)
 
 
 class GaussianLikelihoodOnMagnitudeFlux(GaussianLikelihood):
@@ -505,7 +523,7 @@ class GaussianLikelihoodWithUpperLimits(GaussianLikelihood):
             # Detections part (use parent class method for detected points only)
             if np.any(self.detections):
                 y_det = self.y[self.detections]
-                sigma_det = self.sigma if np.isscalar(self.sigma) else self.sigma[self.detections]
+                sigma_det = self.sigma if np.isscalar(self.sigma) else self.sigma[..., self.detections]
                 detection_noise_ll = self._gaussian_log_likelihood(res=y_det, sigma=sigma_det)
             else:
                 detection_noise_ll = 0.0
@@ -533,7 +551,7 @@ class GaussianLikelihoodWithUpperLimits(GaussianLikelihood):
         # Detections part (use parent class method for detected points only)
         if np.any(self.detections):
             residual_det = self.residual[self.detections]
-            sigma_det = self.sigma if np.isscalar(self.sigma) else self.sigma[self.detections]
+            sigma_det = self.sigma if np.isscalar(self.sigma) else self.sigma[..., self.detections]
             detection_ll = self._gaussian_log_likelihood(res=residual_det, sigma=sigma_det)
         else:
             detection_ll = 0.0
@@ -541,7 +559,7 @@ class GaussianLikelihoodWithUpperLimits(GaussianLikelihood):
         # Upper limits part
         ul_ll = self._upper_limit_log_likelihood(observed=self.y, model=self.model_output)
 
-        return np.nan_to_num(detection_ll + ul_ll)
+        return _finite_log_likelihood(detection_ll + ul_ll)
 
     def summary(self) -> dict:
         """
@@ -704,10 +722,12 @@ class MixtureGaussianLikelihood(GaussianLikelihood):
         """
         self._update_parameters(parameters)
         res = self.residual
+        if not np.all(np.isfinite(res)):
+            return -np.inf
         alpha = self.parameters.get('alpha')
         sigma_out = self.parameters.get('sigma_out')
         ll = np.sum(self._mixture_gaussian_log_likelihood(res, self.sigma, sigma_out, alpha))
-        return ll
+        return _finite_log_likelihood(ll)
 
     def calculate_outlier_posteriors(self, model_prediction: np.ndarray) -> np.ndarray:
         """
@@ -811,7 +831,7 @@ class StudentTLikelihood(GaussianLikelihood):
         nu = self.parameters.get('nu')
         if not nu > 0:
             return -np.inf
-        return np.nan_to_num(self._student_t_log_likelihood(res=self.residual, sigma=self.sigma, nu=nu))
+        return _finite_log_likelihood(self._student_t_log_likelihood(res=self.residual, sigma=self.sigma, nu=nu))
 
     @staticmethod
     def _student_t_log_likelihood(res: np.ndarray, sigma: Union[float, np.ndarray], nu: float) -> Any:
@@ -839,7 +859,7 @@ class StudentTLikelihood(GaussianLikelihood):
         term2 = - 0.5 * np.log(nu * np.pi)
         term3 = - np.log(sigma)
         term4 = - ((nu + 1) / 2) * np.log1p((res / sigma) ** 2 / nu)
-        return np.sum(term1 + term2 + term3 + term4)
+        return _finite_log_likelihood(np.sum(term1 + term2 + term3 + term4))
 
 
 class GaussianLikelihoodUniformXErrors(GaussianLikelihood):
@@ -895,7 +915,7 @@ class GaussianLikelihoodUniformXErrors(GaussianLikelihood):
         :return: The log-likelihood due to x-errors.
         :rtype: float
         """
-        return -np.nan_to_num(np.sum(np.log(self.xerr)))
+        return _finite_log_likelihood(-np.sum(np.log(self.xerr)))
 
     def log_likelihood_y(self) -> float:
         """
@@ -910,7 +930,7 @@ class GaussianLikelihoodUniformXErrors(GaussianLikelihood):
         :rtype: float
         """
         self._update_parameters(parameters)
-        return np.nan_to_num(self.log_likelihood_x() + self.log_likelihood_y())
+        return _finite_log_likelihood(self.log_likelihood_x() + self.log_likelihood_y())
 
 
 class GaussianLikelihoodQuadratureNoise(GaussianLikelihood):
@@ -965,7 +985,7 @@ class GaussianLikelihoodQuadratureNoise(GaussianLikelihood):
         :rtype: float
         """
         self._update_parameters(parameters)
-        return np.nan_to_num(self._gaussian_log_likelihood(res=self.residual, sigma=self.full_sigma))
+        return _finite_log_likelihood(self._gaussian_log_likelihood(res=self.residual, sigma=self.full_sigma))
 
 class GaussianLikelihoodWithFractionalNoise(GaussianLikelihood):
     def __init__(
@@ -1026,7 +1046,7 @@ class GaussianLikelihoodWithFractionalNoise(GaussianLikelihood):
         :rtype: float
         """
         self._update_parameters(parameters)
-        return np.nan_to_num(self._gaussian_log_likelihood(res=self.residual, sigma=self.full_sigma))
+        return _finite_log_likelihood(self._gaussian_log_likelihood(res=self.residual, sigma=self.full_sigma))
 
 class GaussianLikelihoodWithSystematicNoise(GaussianLikelihood):
     def __init__(
@@ -1088,7 +1108,7 @@ class GaussianLikelihoodWithSystematicNoise(GaussianLikelihood):
         :rtype: float
         """
         self._update_parameters(parameters)
-        return np.nan_to_num(self._gaussian_log_likelihood(res=self.residual, sigma=self.full_sigma))
+        return _finite_log_likelihood(self._gaussian_log_likelihood(res=self.residual, sigma=self.full_sigma))
 
 class GaussianLikelihoodQuadratureNoiseNonDetections(GaussianLikelihoodQuadratureNoise):
     def __init__(
@@ -1145,8 +1165,10 @@ class GaussianLikelihoodQuadratureNoiseNonDetections(GaussianLikelihoodQuadratur
         """
         flux = self.function(self.x, **self.parameters, **self.upperlimit_kwargs)
         log_l = -np.ones(len(flux)) * np.log(self.upperlimit_flux)
-        log_l[flux >= self.upperlimit_flux] = np.nan_to_num(-np.inf)
-        return np.nan_to_num(np.sum(log_l))
+        if not np.all(np.isfinite(flux)):
+            return -np.inf
+        log_l[flux >= self.upperlimit_flux] = -np.inf
+        return _finite_log_likelihood(np.sum(log_l))
 
     def log_likelihood(self, parameters=None) -> float:
         """
@@ -1154,7 +1176,7 @@ class GaussianLikelihoodQuadratureNoiseNonDetections(GaussianLikelihoodQuadratur
         :rtype: float
         """
         self._update_parameters(parameters)
-        return np.nan_to_num(self.log_likelihood_y() + self.log_likelihood_upper_limit())
+        return _finite_log_likelihood(self.log_likelihood_y() + self.log_likelihood_upper_limit())
 
 
 class GRBGaussianLikelihood(GaussianLikelihood):
@@ -1263,10 +1285,12 @@ class PoissonLikelihood(_RedbackLikelihood):
         rate = self.function(self.time, **self.parameters, **self.kwargs) + self.background_rate
         if not self.integrated_rate_function:
             rate *= self.dt
-        return np.nan_to_num(self._poisson_log_likelihood(rate=rate))
+        return _finite_log_likelihood(self._poisson_log_likelihood(rate=rate))
 
     def _poisson_log_likelihood(self, rate: Union[float, np.ndarray]) -> Any:
-        return np.sum(-rate + self.counts * np.log(rate) - gammaln(self.counts + 1))
+        if not np.all(np.isfinite(rate)) or np.any(np.asarray(rate) < 0):
+            return -np.inf
+        return _finite_log_likelihood(np.sum(-rate + xlogy(self.counts, rate) - gammaln(self.counts + 1)))
 
 
 class PoissonSpectralLikelihood(_RedbackParameterStore, bilby.Likelihood):

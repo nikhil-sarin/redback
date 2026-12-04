@@ -427,7 +427,8 @@ def _fit_optical_transient(transient, model, outdir, label, likelihood=None, sam
                 )
                 # Filter to detection-only data for standard likelihood
                 det_mask = detections
-                x_fit, y_fit, y_err_fit = x[det_mask], y[det_mask], y_err[det_mask]
+                x_fit, y_fit = x[det_mask], y[det_mask]
+                y_err_fit = y_err if np.isscalar(y_err) else y_err[..., det_mask]
                 likelihood = GaussianLikelihood(x=x_fit, y=y_fit, sigma=y_err_fit, function=model, kwargs=model_kwargs)
             else:
                 logger.info(f"Auto-detected {n_ul} upper limits, using GaussianLikelihoodWithUpperLimits "
