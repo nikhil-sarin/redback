@@ -3,6 +3,9 @@ import numpy as np
 from unittest.mock import patch, MagicMock
 import redback.priors as priors
 from bilby.core.prior import PriorDict
+from matplotlib import rc_context
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 
 
 class TestGetGaussianPriors(unittest.TestCase):
@@ -197,6 +200,18 @@ class TestGetPriors(unittest.TestCase):
         result = priors.get_priors('csm_shock_breakout')
 
         self.assertEqual('v_min', result['v_min'].name)
+
+    def test_csm_shock_breakout_bolometric_shell_width_label_renders(self):
+        result = priors.get_priors('csm_shock_breakout_bolometric')
+        label = result['shell_width_ratio'].latex_label
+
+        with rc_context({'text.usetex': False}):
+            figure = Figure()
+            canvas = FigureCanvasAgg(figure)
+            text = figure.text(0.5, 0.5, label)
+            canvas.draw()
+            self.assertGreater(text.get_window_extent(canvas.get_renderer()).width, 0)
+        self.assertEqual(r'$\Delta{}R_{\mathrm{shell}}/R_{\mathrm{shell}}$', label)
 
     @patch('redback.priors.redback.model_library.modules_dict')
     def test_get_priors_prompt_model_gaussian(self, mock_modules_dict):

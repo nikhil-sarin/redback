@@ -3451,3 +3451,13 @@ def shocked_cocoon_csm_and_arnett(time, redshift, E_eng, t_eng, theta_0, M_csm, 
             return sed.get_correct_output_format_from_spectra(time=time_obs, time_eval=time_observer_frame,
                                                               spectra=spectra, lambda_array=lambda_observer_frame,
                                                               **kwargs)
+
+
+# Explicit exports are exhaustive: retain local models as well as model re-exports.
+__all__ = [
+    name for name, function in globals().items()
+    if not name.startswith('_') and isfunction(function) and function.__module__ == __name__
+] + [
+    'exponential_powerlaw', 'fallback_lbol', 'magnetar_only', 'basic_magnetar',
+    'shocked_cocoon_csm_bolometric', 'shocked_cocoon_csm',
+]
