@@ -98,10 +98,20 @@ class NonFiniteLikelihoodTest(unittest.TestCase):
 
 class AsymmetricGaussianLikelihoodTest(unittest.TestCase):
     def test_split_normal_selects_correct_side_and_normalisation(self):
-        res = np.array([-2., 2., 0.])
-        widths = np.array([[4., 4., 4.], [1., 1., 1.]])
-        expected = 3 * np.log(np.sqrt(2 / np.pi) / 5) - .5 * ((2 / 4) ** 2 + 2 ** 2)
-        self.assertAlmostEqual(likelihoods.GaussianLikelihood._gaussian_log_likelihood(res, widths), expected)
+        def model(time, prediction):
+            return np.full_like(time, prediction)
+
+        likelihood = likelihoods.GaussianLikelihood(
+            x=np.array([0.]), y=np.array([10.]),
+            sigma=np.array([[4.], [1.]]), function=model)
+        # Check each side separately so opposite residuals cannot hide a swap.
+        for prediction, expected in (
+                (12., np.log(np.sqrt(2 / np.pi) / 5) - .5 * (2 / 4) ** 2),
+                (8., np.log(np.sqrt(2 / np.pi) / 5) - .5 * (2 / 1) ** 2),
+                (10., np.log(np.sqrt(2 / np.pi) / 5))):
+            with self.subTest(prediction=prediction):
+                self.assertAlmostEqual(
+                    likelihood.log_likelihood({'prediction': prediction}), expected)
 
     def test_equal_sides_reduce_to_one_gaussian(self):
         from scipy.stats import norm

@@ -38,6 +38,8 @@ def make_ref_data(model, param_grid, other_kwargs, filename):
 
         # Evaluate the model and save the results.
         result = model(**current_kwargs)
+        if not np.all(np.isfinite(result)):
+            raise ValueError(f"Nonfinite model output for parameters: {current_kwargs}")
         all_data["results"].append(result)
 
     # Convert to Table and save as an ECSV file.
@@ -70,6 +72,10 @@ def assert_matches_ref_data(model, filename, rtol=1e-5, atol=0.0):
         current_params = {name: params[idx][name] for name in param_names}
         ref_result = reference_results[idx]
         model_result = model(**current_params)
+        for label, values in (("reference", ref_result), ("actual", model_result)):
+            if not np.all(np.isfinite(values)):
+                raise AssertionError(
+                    f"Nonfinite {label} values for parameters: {current_params}")
         np.testing.assert_allclose(
             model_result, ref_result, rtol=rtol, atol=atol,
             equal_nan=False,

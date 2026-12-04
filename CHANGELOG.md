@@ -79,6 +79,25 @@
   Pass `legacy_numerics=True` to reproduce the previous behaviour.
 
 ### Bug fixes
+- Conserve deposited magnetar power in the Metzger mergernova's optional
+  `magnetar_heating="all_layers"` mode by distributing it over shell mass
+  intervals, instead of injecting the full power into each shell. The default
+  `first_layer` prescription is unchanged; fits using `all_layers` should be
+  rerun. Report thermalisation efficiency
+  directly so a zero-power engine does not produce an undefined ratio.
+- Preserve exactly cold, unheated ejecta in the adaptive dynamics solver.
+- Return zero temperature and flux for fully faded Piro shock cooling when
+  both luminosity and photospheric radius underflow to zero.
+- Preserve legitimate supernova model re-exports for extinction lookups while
+  continuing to exclude imported utilities, and correct the shock-breakout
+  bolometric prior's shell-width label so it renders after prior parsing.
+- Reject non-finite reference data and model predictions in both regression
+  comparison paths and their reference generators. Strengthen asymmetric-error
+  side-selection tests and retain the transparent-shell convergence test from
+  the nickel-mixing escape-time correction.
+  Replace six previously non-finite reference cases with documented finite
+  inputs. Keep the unresolved zero-cocoon and aligned-SLSN zero-source limits
+  visible as strict expected-failure tests rather than successful snapshots.
 - Correct the Piro-Haynie-Yao shock-cooling photospheric radius to switch branches
   at the photospheric transition, using its correct timescale and inner-density
   exponent, including the continuous `delta=1` limit.

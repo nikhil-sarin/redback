@@ -18,6 +18,45 @@ import os
 import pickle
 import gzip
 
+# Only these six historical nonfinite slots are replaced. Keep the remaining
+# samples (including mergernova snapshots) and evaluation settings unchanged.
+# The ejecta-relation replacements satisfy the Barnes-Kasen mass/velocity
+# constraints in redback.constraints; the SLSN case satisfies slsn_constraint.
+FINITE_CASE_REPLACEMENTS = {
+    'kilonova.one_component_ejecta_relation': {
+        0: ({'mass_1': 1.4, 'mass_2': 1.3, 'lambda_1': 400.0, 'lambda_2': 600.0},
+            'Zero tidal deformabilities make log(lambda) singular. Use a BNS '
+            'with positive deformabilities and calibrated ejecta mass/velocity.'),
+    },
+    'kilonova.one_component_ejecta_relation_projection': {
+        0: ({'mass_1': 1.4, 'mass_2': 1.3, 'lambda_1': 400.0, 'lambda_2': 600.0},
+            'Zero tidal deformabilities make log(lambda) singular. Use a BNS '
+            'with positive deformabilities and calibrated projected ejecta.'),
+    },
+    'kilonova.one_component_nsbh_ejecta_relation': {
+        0: ({'mass_bh': 5.0, 'mass_ns': 1.4, 'chi_bh': 0.7, 'lambda_ns': 400.0},
+            'Zero NS tidal deformability makes log(lambda) singular. Use a '
+            'disrupting NSBH with calibrated ejecta mass/velocity.'),
+        2: ({'mass_bh': 7.0, 'mass_ns': 1.4, 'chi_bh': 0.8, 'lambda_ns': 400.0},
+            'Original ejecta mass 0.425 Msun and velocity 0.446c exceed the '
+            'Barnes-Kasen calibration (0.001-0.1 Msun, 0.1-0.4c). Use a '
+            'calibrated NSBH, retaining high opacity and temperature floor.'),
+    },
+    'kilonova.two_component_kilonova_with_cocoon': {
+        0: ({'shocked_fraction': 0.1},
+            'The zero-shocked-mass limit has zero diffusion time and 0/0 in '
+            'the current cocoon implementation. Test a nonzero shocked mass; '
+            'this does not validate the unresolved zero-source limit.'),
+    },
+    'supernova.slsn': {
+        0: ({'theta_pb': 0.5},
+            'The aligned zero-power engine has an infinite spin-down time '
+            'and nonfinite flux in the current SLSN implementation. Use a '
+            'nonzero inclination; the zero-source limit remains unresolved.'),
+    },
+}
+
+
 # Common time arrays
 TIME_SHORT = np.array([0.1, 1.0, 5.0])  # days
 TIME_LONG = np.array([1.0, 10.0, 100.0])  # days
@@ -113,6 +152,11 @@ def generate_ref_data_for_model(category, model_name, model_func, time_array):
         for params in param_sets:
             if 'redshift' in params:
                 del params['redshift']
+
+        # Use the same documented, constrained cases on future generation.
+        for index, (overrides, _) in FINITE_CASE_REPLACEMENTS.get(
+                f'{category}.{model_name}', {}).items():
+            param_sets[index].update(overrides)
         
         # Set up evaluation kwargs
         eval_kwargs = {
@@ -135,6 +179,9 @@ def generate_ref_data_for_model(category, model_name, model_func, time_array):
             for params in param_sets:
                 current_kwargs = {**eval_kwargs, **params}
                 result = model_func(**current_kwargs)
+                if not np.all(np.isfinite(result)):
+                    raise ValueError(
+                        f"Nonfinite output for {category}.{model_name}: {params}")
                 params_list.append(params)
                 results_list.append(result)
         
