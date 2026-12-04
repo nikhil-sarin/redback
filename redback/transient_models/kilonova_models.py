@@ -1463,12 +1463,27 @@ def _kilonova_hr_sourceframe(time, mej, velocity_array, kappa_array, beta):
                                                                    opacities=kappa_array, n=beta)
     return bolometric_luminosity, temperature, r_photosphere
 
+def _component_kilonova_time_grid(time_source_seconds, resolution):
+    """Integrate before, through, and beyond all requested positive epochs."""
+    requested = np.asarray(time_source_seconds, dtype=float)
+    if requested.ndim != 1 or not requested.size or not np.all(np.isfinite(requested)) or np.any(requested <= 0):
+        raise ValueError('Kilonova times must be a nonempty, finite, positive one-dimensional array')
+    # Start well before the first observation, not at an observed epoch where
+    # the diffusion solution has its zero-luminosity initial condition.
+    start = min(1e-2, np.min(requested) * 1e-3)
+    stop = max(7e6, np.max(requested) * 1.01)
+    grid = get_optimal_time_array(start, stop, resolution, user_times=requested, time_units='seconds')
+    return np.unique(np.concatenate((grid, requested)))
+
+
 @citation_wrapper('redback')
 def three_component_kilonova_model(time, redshift, mej_1, vej_1, temperature_floor_1, kappa_1,
                                  mej_2, vej_2, temperature_floor_2, kappa_2,
                                    mej_3, vej_3, temperature_floor_3, kappa_3, **kwargs):
     """
-    :param time: observer frame time in days
+    :param time: finite, positive observer-frame times in days. The integration
+        grid extends to cover every requested epoch, including outside its
+        nominal 0.01 to 7e6 source-frame second range.
     :param redshift: redshift
     :param mej_1: ejecta mass in solar masses of first component
     :param vej_1: minimum initial velocity of first component
@@ -1496,8 +1511,7 @@ def three_component_kilonova_model(time, redshift, mej_1, vej_1, temperature_flo
     dense_resolution = kwargs.get("dense_resolution", 300)
     # Convert user times to source frame seconds for optimal grid
     time_source_frame_seconds = time * day_to_s / (1. + redshift)
-    time_temp = get_optimal_time_array(1e-2, 7e6, dense_resolution, user_times=time_source_frame_seconds,
-                                       time_units="seconds")
+    time_temp = _component_kilonova_time_grid(time_source_frame_seconds, dense_resolution)
     time_obs = time
 
     mej = [mej_1, mej_2, mej_3]
@@ -1568,7 +1582,9 @@ def three_component_kilonova_model(time, redshift, mej_1, vej_1, temperature_flo
 def two_component_kilonova_model(time, redshift, mej_1, vej_1, temperature_floor_1, kappa_1,
                                  mej_2, vej_2, temperature_floor_2, kappa_2, **kwargs):
     """
-    :param time: observer frame time in days
+    :param time: finite, positive observer-frame times in days. The integration
+        grid extends to cover every requested epoch, including outside its
+        nominal 0.01 to 7e6 source-frame second range.
     :param redshift: redshift
     :param mej_1: ejecta mass in solar masses of first component
     :param vej_1: minimum initial velocity of first component
@@ -1592,7 +1608,7 @@ def two_component_kilonova_model(time, redshift, mej_1, vej_1, temperature_floor
     dense_resolution = kwargs.get("dense_resolution", 500)
     # Convert user times to source frame seconds for optimal grid
     time_source_frame_seconds = time * day_to_s / (1. + redshift)
-    time_temp = get_optimal_time_array(1e-2, 7e6, dense_resolution, user_times=time_source_frame_seconds, time_units="seconds")
+    time_temp = _component_kilonova_time_grid(time_source_frame_seconds, dense_resolution)
     time_obs = time
 
     mej = [mej_1, mej_2]

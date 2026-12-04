@@ -3,6 +3,18 @@
 ## [Unreleased]
 
 ### Scientific model changes
+- Gaussian likelihoods now interpret `(2, N)` positive/negative measurement
+  errors as a normalized split normal rather than broadcasting and counting
+  each observation twice. Scalar and one-dimensional errors are unchanged.
+  Asymmetric-error fits and evidences can change and should be recomputed.
+- Extend the two- and three-component kilonova integration grids to include
+  every requested positive epoch, including before 0.01 source-frame seconds
+  and after 7e6 seconds. Start integration before the earliest requested epoch;
+  do not extrapolate flux densities or freeze late-time band magnitudes.
+- Reject non-finite numerical likelihood results with negative infinity,
+  rather than converting NaNs to zero or infinities to finite extrema.
+  Model exceptions continue to propagate. Preserve the valid Poisson
+  zero-count, zero-rate limit using `xlogy`.
 - Interpolate the nickel-mixing photosphere at optical depth unity in log
   space. For coupled diffusion with recombination opacity, evaluate the
   photospheric opacity closure from linearly extrapolated shell energies,

@@ -53,6 +53,40 @@ _dirname = dirname(__file__)
 
 class TestSapirWaxmanArnettDispatch(unittest.TestCase):
 
+    def test_flux_and_magnitude_match_bolometric_photosphere_sed_composition(self):
+        from astropy.cosmology import Planck18
+        from redback import sed
+        from redback.utils import get_optimal_time_array, lambda_to_nu
+        from redback.transient_models import supernova_models as sn
+        p = dict(v_shock=1e4, m_env=.1, mej=3., f_rho=1., f_nickel=.05,
+                 radius=5., kappa=.1, kappa_gamma=.03, temperature_floor=5000.)
+        time = np.array([.5, 1., 2., 5., 10., 20.])
+        redshift = .1
+        distance = Planck18.luminosity_distance(redshift).cgs.value
+        for mode in ('flux_density', 'magnitude'):
+            source_time = time / (1 + redshift) if mode == 'flux_density' else get_optimal_time_array(.1, 3000., 300)
+            luminosity = sn.shockcooling_sapirwaxman_and_arnett_bolometric(source_time, **p)
+            photo = TemperatureFloor(time=source_time, luminosity=luminosity,
+                                     vej=p['v_shock'], temperature_floor=p['temperature_floor'])
+            wavelength = np.geomspace(100., 60000., 100)
+            frequency = 5e14 * (1 + redshift) if mode == 'flux_density' else lambda_to_nu(wavelength)[:, None] * (1 + redshift)
+            blackbody = sed.Blackbody(temperature=photo.photosphere_temperature,
+                                     r_photosphere=photo.r_photosphere,
+                                     frequency=frequency, luminosity_distance=distance)
+            if mode == 'flux_density':
+                expected = blackbody.flux_density.to(uu.mJy).value * (1 + redshift)
+            else:
+                spectra = sed.flux_density_to_spectrum(blackbody.flux_density.T, redshift, wavelength)
+                expected = sed.get_correct_output_format_from_spectra(
+                    time, source_time * (1 + redshift), spectra, wavelength,
+                    output_format='magnitude', bands='ztfr')
+            actual = sn.shockcooling_sapirwaxman_and_arnett(
+                time, redshift=redshift, **p, output_format=mode, frequency=5e14, bands='ztfr')
+            morag = sn.shockcooling_morag_and_arnett(
+                time, redshift=redshift, **p, output_format=mode, frequency=5e14, bands='ztfr')
+            np.testing.assert_allclose(actual, expected, rtol=1e-12)
+            self.assertFalse(np.allclose(actual, morag, rtol=1e-3, atol=0.))
+
     def test_photometry_uses_sum_of_sapir_waxman_and_nickel(self):
         from redback.transient_models import supernova_models as sn
         from redback.transient_models.shock_powered_models import (
@@ -84,6 +118,19 @@ class TestSapirWaxmanArnettDispatch(unittest.TestCase):
 
 
 class TestPhysicsCorrections(unittest.TestCase):
+
+    def test_spreading_jets_at_radio_late_times_are_resolution_stable(self):
+        from redback.transient_models.afterglow_models import tophat_redback, gaussian_redback
+        parameters = dict(redshift=.1, thv=0., loge0=50., thc=.05, logn0=0.,
+                          p=2.9, logepse=-1., logepsb=-2., g0=60., xiN=.1,
+                          output_format='flux_density', frequency=6e9, expansion=1)
+        for model in (tophat_redback, gaussian_redback):
+            options = {} if model is tophat_redback else {'thj': .2}
+            values = [model(np.array([58.]), res=res, **parameters, **options)[0]
+                      for res in (50, 100, 200, 800)]
+            self.assertTrue(np.all(np.isfinite(values)))
+            self.assertGreater(values[-1], 0.)
+            np.testing.assert_allclose(values, values[-1], rtol=.01, atol=0.)
 
     def test_afterglow_spreading_converges_with_angular_resolution(self):
         from redback.transient_models.afterglow_models import tophat_redback
@@ -164,6 +211,13 @@ class TestPhysicsCorrections(unittest.TestCase):
             column[~outer] = inner + 1 / (n - 1)
             tau = .2 * K * mass / (vt * time) ** 2 * column
             np.testing.assert_allclose(tau, 2 / 3, rtol=1e-12)
+            transition = _shock_cooling(tph * np.array([1 - 1e-8, 1., 1 + 1e-8]),
+                                        .01, 3e12, energy, delta=delta)
+            np.testing.assert_allclose(transition.r_photosphere, vt * tph, rtol=2e-8)
+        time = np.geomspace(1e3, 1e6, 50)
+        limit = _shock_cooling(time, .01, 3e12, 1e49, delta=1.)
+        near_limit = _shock_cooling(time, .01, 3e12, 1e49, delta=1. + 1e-8)
+        np.testing.assert_allclose(near_limit.r_photosphere, limit.r_photosphere, rtol=1e-5)
 
     def test_mergernova_trapping_uses_cgs(self):
         from redback.transient_models.magnetar_driven_ejecta_models import _general_metzger_magnetar_driven_kilonova_model
@@ -177,6 +231,7 @@ class TestPhysicsCorrections(unittest.TestCase):
                                    -np.expm1(-A / time ** 2), rtol=1e-12)
         self.assertTrue(np.all(np.isfinite(result.temperature)))
         self.assertGreater(np.sqrt(A) / c.day_to_s, 2.)
+        self.assertAlmostEqual(np.sqrt(A) / c.day_to_s, 2.97, delta=.02)
 
     def test_metzger_grid_is_epoch_independent_and_converged(self):
         from redback.transient_models.kilonova_models import metzger_kilonova_model
@@ -233,6 +288,38 @@ class TestPhysicsCorrections(unittest.TestCase):
             mbh_6=2., stellar_mass=1., eta=.001, alpha=.1, beta=1.,
             frequency=5e14, output_format='flux_density')
         np.testing.assert_array_equal(flux, 0.)
+
+
+class TestComponentKilonovaTimeCoverage(unittest.TestCase):
+    def test_early_and_late_epochs_are_integrated_in_both_output_modes(self):
+        from redback.transient_models import kilonova_models as kn
+        p = dict(redshift=.1, mej_1=.02, vej_1=.2, kappa_1=1., temperature_floor_1=2000.,
+                 mej_2=.04, vej_2=.1, kappa_2=10., temperature_floor_2=1000.)
+        for model in (kn.two_component_kilonova_model, kn.three_component_kilonova_model):
+            options = {} if model is kn.two_component_kilonova_model else dict(
+                mej_3=.01, vej_3=.15, kappa_3=3., temperature_floor_3=1500.)
+            for seconds in (np.array([1e-3, 2e-3]), np.array([7e6, 1e7, 1.4e7]),
+                            np.array([1e-3, 1., 7e6, 1e7, 1.4e7])):
+                time = seconds * (1 + p['redshift']) / 86400
+                for mode in ('flux_density', 'magnitude'):
+                    with self.subTest(model=model.__name__, mode=mode, seconds=seconds):
+                        kwargs = dict(**p, **options, output_format=mode, frequency=5e14, bands='ztfr')
+                        with patch.object(kn, '_one_component_kilonova_model',
+                                          wraps=kn._one_component_kilonova_model) as component:
+                            result = model(time, **kwargs)
+                        grid = component.call_args.args[0]
+                        self.assertLess(grid.min(), seconds.min())
+                        self.assertGreater(grid.max(), seconds.max())
+                        for epoch in seconds:
+                            self.assertTrue(np.any(np.isclose(grid, epoch, rtol=1e-14, atol=0.)))
+                        self.assertTrue(np.all(np.isfinite(result)))
+                        self.assertGreater(np.ptp(result), 0.01 * np.max(np.abs(result)))
+                        reference = model(time, dense_resolution=4000, **kwargs)
+                        if mode == 'flux_density':
+                            self.assertTrue(np.all(result > 0))
+                            np.testing.assert_allclose(result, reference, rtol=.005, atol=0.)
+                        else:
+                            np.testing.assert_allclose(result, reference, rtol=0., atol=.005)
 
 
 class TestCoolingEnvelopeFailureSemantics(unittest.TestCase):
