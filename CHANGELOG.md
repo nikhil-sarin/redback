@@ -3,10 +3,13 @@
 ## [Unreleased]
 
 ### Scientific model changes
-- Gaussian likelihoods now interpret `(2, N)` positive/negative measurement
-  errors as a normalized split normal rather than broadcasting and counting
-  each observation twice. Scalar and one-dimensional errors are unchanged.
-  Asymmetric-error fits and evidences can change and should be recomputed.
+- Fix Gaussian likelihood handling of asymmetric error bars. Previously,
+  upper and lower errors were incorrectly treated as two independent
+  measurements, producing overly tight constraints. The likelihood now uses
+  the upper error when the model lies above the measurement and the lower
+  error when it lies below, with appropriate normalization. Fits using
+  two-row error arrays should be rerun; symmetric one-error-per-point fits
+  are unchanged.
 - Extend the two- and three-component kilonova integration grids to include
   every requested positive epoch, including before 0.01 source-frame seconds
   and after 7e6 seconds. Start integration before the earliest requested epoch;
