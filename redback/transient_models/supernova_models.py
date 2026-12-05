@@ -736,13 +736,19 @@ def _nickelmixing(time, mej, esn, kappa, kappa_gamma, f_nickel, f_mixing,
     :param kappa_gamma: gamma-ray opacity (assumed constant)
     :param f_nickel: fraction of total ejecta mass that is nickel
     :param f_mixing: outer enclosed-mass fraction of the nickel-mixed region.
-    :param temperature_floor: temperature floor in K, also used as the transition T_crit.
+    :param temperature_floor: emergent blackbody temperature floor in K. Also
+        the opacity transition temperature unless explicitly overridden.
     :param kwargs: Additional keyword arguments:
     :param density_profile: ``broken_power_law`` (default), ``exponential`` for
         Type Ia ejecta, or ``power_law``.
     :param use_recombination_opacity (bool): whether to transition from
         ``kappa`` to ``kappa_min`` as the ejecta cools through
-        ``temperature_floor``. Defaults to False.
+        ``recombination_temperature``. Defaults to False.
+    :param recombination_temperature: positive finite opacity transition
+        temperature in K. Defaults to ``temperature_floor`` for compatibility.
+        Setting it explicitly separates the opacity law from the SED floor.
+    :param recombination_width: positive finite tanh transition width in K,
+        defaults to 50000, preserving the historical broad transition.
     :param opacity_solver: ``extrapolated`` (default) evaluates the photospheric
         opacity closure using extrapolated shell energies and one energy solve
         per step. ``iterated`` solves opacity and energy self-consistently for
@@ -839,6 +845,12 @@ def _nickelmixing(time, mej, esn, kappa, kappa_gamma, f_nickel, f_mixing,
         kappa_min = kwargs.get('kappa_min', 0.001)
         if not np.isfinite(kappa_min) or kappa_min < 0:
             raise ValueError("kappa_min must be finite and non-negative")
+        recombination_temperature = kwargs.get('recombination_temperature', temperature_floor)
+        recombination_width = kwargs.get('recombination_width', 50000.)
+        for name, value in [('recombination_temperature', recombination_temperature),
+                            ('recombination_width', recombination_width)]:
+            if not np.isscalar(value) or not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
 
     grid = _build_nickelmixing_grid(
         vmin=vmin, esn=esn, mej=mej, f_nickel=f_nickel,
@@ -994,9 +1006,10 @@ def _nickelmixing(time, mej, esn, kappa, kappa_gamma, f_nickel, f_mixing,
                 total = np.sum(luminosity)
                 temperature_opacity = (
                     (total / (4 * np.pi * photospheric_radius ** 2 * sigma_sb)) ** .25
-                    if total > 0 else temperature_floor)
+                    if total > 0 else recombination_temperature)
                 target = kappa_min + .5 * (kappa_max - kappa_min) * (
-                    1 + np.tanh((temperature_opacity - temperature_floor) / 50000.))
+                    1 + np.tanh((temperature_opacity - recombination_temperature)
+                                / recombination_width))
                 return opacity - target
 
             # Solve only the scalar opacity closure for the predicted energy.
@@ -1078,6 +1091,13 @@ def nickelmixing_bolometric(time, mej, esn, kappa, kappa_gamma, f_nickel, f_mixi
         deposition, defaults to 8.
     :param transport: ``coupled_diffusion`` (default) or ``shell_leakage``;
         see ``_nickelmixing``.
+    :param use_recombination_opacity: enable the phenomenological effective
+        photospheric opacity (default False), not a shell-local ionization model.
+    :param recombination_temperature: opacity transition temperature in K,
+        defaults to ``temperature_floor``. Explicit values decouple the two.
+    :param recombination_width: tanh transition width in K, default 50000.
+        Both transition parameters must be finite and positive. Narrower
+        transitions require a timestep convergence check.
     :return: bolometric luminosity
 
     Notes
@@ -1133,6 +1153,13 @@ def nickelmixing(time, redshift, mej, esn, kappa, kappa_gamma, f_nickel, f_mixin
         deposition, defaults to 8.
     :param transport: ``coupled_diffusion`` (default) or ``shell_leakage``;
         see ``_nickelmixing``.
+    :param use_recombination_opacity: enable the phenomenological effective
+        photospheric opacity (default False), not a shell-local ionization model.
+    :param recombination_temperature: opacity transition temperature in K,
+        defaults to ``temperature_floor``. Explicit values decouple the two.
+    :param recombination_width: tanh transition width in K, default 50000.
+        Both transition parameters must be finite and positive. Narrower
+        transitions require a timestep convergence check.
     :param frequency: Required if output_format is 'flux_density'.
     frequency to calculate - Must be same length as time array or a single number).
     :param bands: Required if output_format is 'magnitude' or 'flux'.
