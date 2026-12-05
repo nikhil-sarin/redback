@@ -3242,6 +3242,69 @@ class TestNickelMixingConvergence(unittest.TestCase):
                               use_recombination_opacity=True, **options)
 
 
+class TestNickelMixingOpacityConfiguration(unittest.TestCase):
+    parameters = dict(mej=5., esn=1., kappa=.2, kappa_gamma=.027,
+                      f_nickel=.07, f_mixing=.2, temperature_floor=4000., mass_len=100)
+    time = np.geomspace(.01, 150., 401) * 86400
+
+    def test_explicit_legacy_settings_preserve_defaults(self):
+        from redback.transient_models.supernova_models import _nickelmixing
+        for transport in ('coupled_diffusion', 'shell_leakage'):
+            for solver in ('extrapolated', 'iterated'):
+                with self.subTest(transport=transport, solver=solver):
+                    settings = dict(transport=transport, opacity_solver=solver,
+                                    use_recombination_opacity=True)
+                    default = _nickelmixing(self.time, **self.parameters, **settings)
+                    explicit = _nickelmixing(
+                        self.time, **self.parameters, **settings,
+                        recombination_temperature=4000., recombination_width=50000.)
+                    np.testing.assert_array_equal(default.lbol, explicit.lbol)
+                    np.testing.assert_array_equal(default.tau, explicit.tau)
+
+    def test_transition_parameters_are_validated_when_enabled(self):
+        from redback.transient_models.supernova_models import _nickelmixing
+        for name in ('recombination_temperature', 'recombination_width'):
+            for value in (0., -1., np.nan, np.inf, [500.]):
+                with self.subTest(name=name, value=value), self.assertRaisesRegex(
+                        ValueError, name + ' must be finite and positive'):
+                    _nickelmixing(self.time, **self.parameters,
+                                  use_recombination_opacity=True, **{name: value})
+
+    def test_disabled_recombination_is_unaffected(self):
+        from redback.transient_models.supernova_models import _nickelmixing
+        default = _nickelmixing(self.time, **self.parameters)
+        configured = _nickelmixing(self.time, **self.parameters,
+                                  recombination_temperature=6000., recombination_width=500.)
+        np.testing.assert_array_equal(default.lbol, configured.lbol)
+        np.testing.assert_array_equal(default.tau, configured.tau)
+
+    def test_explicit_transition_is_independent_of_sed_floor(self):
+        from redback.transient_models.supernova_models import _nickelmixing
+        for transport in ('coupled_diffusion', 'shell_leakage'):
+            settings = dict(use_recombination_opacity=True, transport=transport,
+                            recombination_temperature=6000., recombination_width=2000.)
+            cold = _nickelmixing(self.time, **{**self.parameters, 'temperature_floor': 100.}, **settings)
+            warm = _nickelmixing(self.time, **{**self.parameters, 'temperature_floor': 8000.}, **settings)
+            np.testing.assert_array_equal(cold.lbol, warm.lbol)
+            np.testing.assert_array_equal(cold.tau, warm.tau)
+
+    def test_configured_opacity_matches_formula(self):
+        from redback.transient_models.supernova_models import _nickelmixing
+        parameters = {**self.parameters, 'temperature_floor': 100.}
+        constant = _nickelmixing(self.time, **parameters)
+        for transition, width in ((4500., 2000.), (7000., 5000.)):
+            with self.subTest(transition=transition, width=width):
+                result = _nickelmixing(
+                    self.time, **parameters, use_recombination_opacity=True,
+                    opacity_solver='iterated', recombination_temperature=transition,
+                    recombination_width=width)
+                opacity = parameters['kappa'] * result.tau[0] / constant.tau[0]
+                expected = .001 + .5 * (parameters['kappa'] - .001) * (
+                    1 + np.tanh((result.t_photosphere - transition) / width))
+                bright = result.lbol > .01 * result.lbol.max()
+                np.testing.assert_allclose(opacity[bright], expected[bright], rtol=1e-7)
+
+
 class TestNickelMixingRadioactiveDeposition(unittest.TestCase):
     """Late-time limits of gamma-ray leakage and local positron deposition."""
 

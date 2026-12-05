@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+- Optional `recombination_temperature` and `recombination_width` controls for
+  `nickelmixing` and `nickelmixing_bolometric`. An explicit transition
+  temperature separates the effective opacity prescription from the emergent
+  blackbody temperature floor. Defaults retain the existing transition at
+  `temperature_floor` with a width of 50000 K; recombination remains disabled
+  by default. No transport, SED, prior or solver defaults change. The opacity
+  remains a phenomenological photospheric prescription, not a shell-local
+  ionization calculation. Check timestep convergence when narrowing the width.
+
 ## [1.22.0] 2026-12-04
 
 This release changes scientific model predictions and asymmetric-error
