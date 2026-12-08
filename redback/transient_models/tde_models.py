@@ -790,12 +790,21 @@ def tde_analytical(time, redshift, l0, t_0_turn, **kwargs):
                                                      redshift=redshift, time=time_observer_frame)
         lbol = tde_analytical_bolometric(time=time, l0=l0, t_0_turn=t_0_turn, **kwargs)
         photo = kwargs['photosphere'](time=time, luminosity=lbol, **kwargs)
-        full_sed = np.zeros((len(time), len(frequency)))
-        for ii in range(len(frequency)):
-            ss = kwargs['sed'](time=time,temperature=photo.photosphere_temperature,
-                                r_photosphere=photo.r_photosphere,frequency=frequency[ii],
-                                luminosity_distance=dl, cutoff_wavelength=cutoff_wavelength, luminosity=lbol)
-            full_sed[:, ii] = ss.flux_density.to(uu.mJy).value
+        if kwargs['sed'] is sed.CutoffBlackbody:
+            # One vectorised call over all frequencies, as in slsn(): the per-frequency loop below
+            # recomputes the CutoffBlackbody normalisation for every wavelength and dominates the run time.
+            ss = kwargs['sed'](time=time, temperature=photo.photosphere_temperature,
+                               r_photosphere=photo.r_photosphere, frequency=frequency[:, None],
+                               luminosity_distance=dl, cutoff_wavelength=cutoff_wavelength, luminosity=lbol)
+            full_sed = ss.flux_density.to(uu.mJy).value.T
+        else:
+            # other (e.g. user-supplied) SED classes may not broadcast over a 2D frequency array
+            full_sed = np.zeros((len(time), len(frequency)))
+            for ii in range(len(frequency)):
+                ss = kwargs['sed'](time=time,temperature=photo.photosphere_temperature,
+                                    r_photosphere=photo.r_photosphere,frequency=frequency[ii],
+                                    luminosity_distance=dl, cutoff_wavelength=cutoff_wavelength, luminosity=lbol)
+                full_sed[:, ii] = ss.flux_density.to(uu.mJy).value
         full_sed = full_sed * (1 + redshift)
         spectra = (full_sed * uu.mJy).to(uu.erg / uu.cm ** 2 / uu.s / uu.Angstrom,
                                      equivalencies=uu.spectral_density(wav=lambda_observer_frame * uu.Angstrom))
