@@ -37,3 +37,16 @@ class TestTDEAnalyticalVectorisedSED(unittest.TestCase):
         loop = redback.transient_models.tde_models.tde_analytical(
             self.time, output_format="spectra", sed=_LoopedCutoffBlackbody, **params)
         np.testing.assert_allclose(fast.spectra.value, loop.spectra.value, rtol=1e-12)
+
+    def test_spectra_edge_case_wavelength_grids(self):
+        """A single wavelength, or as many wavelengths as internal time steps (300), must still work."""
+        params = self.priors.sample()
+        params["redshift"] = 0.1
+        for lambda_array in (np.array([5000.0]), np.geomspace(100, 60000, 300)):
+            fast = redback.transient_models.tde_models.tde_analytical(
+                self.time, output_format="spectra", lambda_array=lambda_array, **params)
+            loop = redback.transient_models.tde_models.tde_analytical(
+                self.time, output_format="spectra", lambda_array=lambda_array,
+                sed=_LoopedCutoffBlackbody, **params)
+            self.assertEqual(fast.spectra.shape, (300, len(lambda_array)))
+            np.testing.assert_allclose(fast.spectra.value, loop.spectra.value, rtol=1e-12)

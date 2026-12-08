@@ -790,9 +790,11 @@ def tde_analytical(time, redshift, l0, t_0_turn, **kwargs):
                                                      redshift=redshift, time=time_observer_frame)
         lbol = tde_analytical_bolometric(time=time, l0=l0, t_0_turn=t_0_turn, **kwargs)
         photo = kwargs['photosphere'](time=time, luminosity=lbol, **kwargs)
-        if kwargs['sed'] is sed.CutoffBlackbody:
+        if kwargs['sed'] is sed.CutoffBlackbody and len(frequency) not in (1, len(time)):
             # One vectorised call over all frequencies, as in slsn(): the per-frequency loop below
             # recomputes the CutoffBlackbody normalisation for every wavelength and dominates the run time.
+            # CutoffBlackbody picks its 1-D/2-D branch from array sizes, so a wavelength grid with a single
+            # point or the same length as the time grid would be mis-dispatched; those keep the loop.
             ss = kwargs['sed'](time=time, temperature=photo.photosphere_temperature,
                                r_photosphere=photo.r_photosphere, frequency=frequency[:, None],
                                luminosity_distance=dl, cutoff_wavelength=cutoff_wavelength, luminosity=lbol)
