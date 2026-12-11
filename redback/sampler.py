@@ -9,7 +9,7 @@ import redback.get_data
 from redback.likelihoods import GaussianLikelihood, GaussianLikelihoodWithUpperLimits, PoissonLikelihood, PoissonSpectralLikelihood, \
     WStatSpectralLikelihood, ChiSquareSpectralLikelihood
 from redback.model_library import all_models_dict
-from redback.optimizer import run_point_estimation
+from redback.optimizer import run_point_estimation, _safe_likelihood_call
 from redback.result import RedbackResult
 from redback.utils import logger
 from redback.transient.afterglow import Afterglow
@@ -300,13 +300,11 @@ def _fit_spectral_dataset(transient, model, outdir, label, likelihood=None, samp
                 continue
 
     if prior is not None:
-        likelihood.parameters = dict.fromkeys(prior.keys())
         try:
             samples = [prior.sample() for _ in range(5)]
             finite = 0
             for s in samples:
-                likelihood.parameters.update(s)
-                ll = likelihood.log_likelihood()
+                ll = _safe_likelihood_call(likelihood, s)
                 if np.isfinite(ll):
                     finite += 1
             logger.info("Spectral preflight: %d/%d finite logL samples", finite, len(samples))

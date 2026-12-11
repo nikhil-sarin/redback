@@ -1,6 +1,7 @@
 """Point-estimation support for Redback fits."""
 
 from copy import deepcopy
+from inspect import signature
 from time import perf_counter
 
 import numpy as np
@@ -13,13 +14,14 @@ from redback.utils import logger
 
 try:
     from bilby.core.likelihood import _safe_likelihood_call
-except ImportError:  # pragma: no cover - compatibility with older Bilby releases
+except ImportError:  # Bilby 3 and older releases without this helper
 
     def _safe_likelihood_call(likelihood, parameters, use_ratio=False):
+        method = likelihood.log_likelihood_ratio if use_ratio else likelihood.log_likelihood
+        if "parameters" in signature(method).parameters:
+            return method(parameters=parameters)
         likelihood.parameters.update(parameters)
-        if use_ratio:
-            return likelihood.log_likelihood_ratio()
-        return likelihood.log_likelihood()
+        return method()
 
 
 _FIT_METHODS = {"map", "mle"}
