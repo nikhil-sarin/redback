@@ -16,6 +16,13 @@ def _finite_log_likelihood(value):
 class _RedbackParameterStore:
     """Compatibility shim for Bilby's transition away from stateful parameters."""
 
+    def __init__(self, parameters=None):
+        super().__init__()
+        self.parameters = parameters
+
+    def log_likelihood_ratio(self, parameters=None):
+        return self.log_likelihood(parameters=parameters) - self.noise_log_likelihood()
+
     @property
     def parameters(self):
         return self._parameters
