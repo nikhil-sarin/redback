@@ -3548,5 +3548,38 @@ class TestShockCoolingEarlyTimes(unittest.TestCase):
 
 
 
+class TestAfterglowSEDEarlyTimes(unittest.TestCase):
+
+    def test_magnitudes_before_a_tenth_of_a_day(self):
+        try:
+            import afterglowpy  # noqa: F401
+        except ImportError:
+            self.skipTest('afterglowpy is not installed')
+        from redback.transient_models.afterglow_models import afterglow_models_sed, tophat
+        time = np.array([0.003, 0.01, 0.03, 0.1, 1.])
+        parameters = dict(redshift=1., thv=0., loge0=52., thc=0.1, logn0=0., p=2.3, logepse=-1., logepsb=-2.,
+                          ksin=1., g0=1000.)
+        direct = tophat(time, output_format='magnitude', frequency=4.87e14, **parameters)
+        banded = afterglow_models_sed(time, base_model='tophat', output_format='magnitude', bands='sdssr', **parameters)
+        np.testing.assert_allclose(banded, direct, atol=0.03)
+
+    def test_late_epochs_unchanged_when_early_times_included(self):
+        try:
+            import afterglowpy  # noqa: F401
+        except ImportError:
+            self.skipTest('afterglowpy is not installed')
+        from redback.transient_models.afterglow_models import afterglow_models_sed
+        late = np.array([0.5, 1., 5., 20., 50.])
+        with_early = np.concatenate([[1e-4, 1e-3, 0.01], late])
+        parameters = dict(redshift=1., thv=0., loge0=52., thc=0.1, logn0=0., p=2.3, logepse=-1., logepsb=-2.,
+                          ksin=1., g0=1000.)
+        mag_late_only = afterglow_models_sed(late, base_model='tophat', output_format='magnitude',
+                                             bands='sdssr', **parameters)
+        mag_with_early = afterglow_models_sed(with_early, base_model='tophat', output_format='magnitude',
+                                              bands='sdssr', **parameters)[-len(late):]
+        np.testing.assert_allclose(mag_with_early, mag_late_only, atol=0.005)
+
+
+
 if __name__ == '__main__':
     unittest.main()
