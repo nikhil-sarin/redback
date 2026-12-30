@@ -1289,9 +1289,11 @@ class PoissonLikelihood(_RedbackLikelihood):
         :rtype: float
         """
         self._update_parameters(parameters)
-        rate = self.function(self.time, **self.parameters, **self.kwargs) + self.background_rate
+        rate = self.function(self.time, **self.parameters, **self.kwargs)
         if not self.integrated_rate_function:
-            rate *= self.dt
+            rate = rate * self.dt
+        # The background is a rate per unit time, as in noise_log_likelihood.
+        rate = rate + self.background_rate * self.dt
         return _finite_log_likelihood(self._poisson_log_likelihood(rate=rate))
 
     def _poisson_log_likelihood(self, rate: Union[float, np.ndarray]) -> Any:
