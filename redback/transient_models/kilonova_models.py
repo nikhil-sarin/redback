@@ -908,7 +908,7 @@ def two_component_kilonova_with_cocoon(time, redshift, mej_1, vej_1, temperature
         full_spec = full_spec * units
         full_spec += cocoon_spectra
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                            lambdas=lambda_observer_frame,
                                                                            spectra=full_spec)
         else:
@@ -1427,7 +1427,7 @@ def _kilonova_hr(time, redshift, mej, velocity_array, kappa_array, beta, **kwarg
             lambda_observer_frame=lambda_observer_frame
         )
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                           lambdas=lambda_observer_frame,
                                                                           spectra=spectra)
         else:
@@ -1569,7 +1569,7 @@ def three_component_kilonova_model(time, redshift, mej_1, vej_1, temperature_flo
 
         full_spec = full_spec * units
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                           lambdas=lambda_observer_frame,
                                                                           spectra=full_spec)
         else:
@@ -1667,7 +1667,7 @@ def two_component_kilonova_model(time, redshift, mej_1, vej_1, temperature_floor
 
         full_spec = full_spec * units
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                            lambdas=lambda_observer_frame,
                                                                            spectra=full_spec)
         else:
@@ -1964,7 +1964,7 @@ def one_component_kilonova_model(time, redshift, mej, vej, kappa, **kwargs):
             lambda_observer_frame=lambda_observer_frame
         )
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                            lambdas=lambda_observer_frame,
                                                                            spectra=spectra)
         else:
@@ -2141,7 +2141,7 @@ def one_comp_kne_rosswog_heatingrate(time, redshift, mej, vej, ye, **kwargs):
             lambda_observer_frame=lambda_observer_frame
         )
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                            lambdas=lambda_observer_frame,
                                                                            spectra=spectra)
         else:
@@ -2248,7 +2248,7 @@ def two_comp_kne_rosswog_heatingrate(time, redshift, mej_1, vej_1, temperature_f
 
         full_spec = full_spec * units
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                            lambdas=lambda_observer_frame,
                                                                            spectra=full_spec)
         else:
@@ -2360,7 +2360,7 @@ def metzger_kilonova_model(time, redshift, mej, vej, beta, kappa, **kwargs):
             lambda_observer_frame=lambda_observer_frame
         )
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                            lambdas=lambda_observer_frame,
                                                                            spectra=spectra)
         else:

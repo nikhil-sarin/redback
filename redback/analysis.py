@@ -8,7 +8,6 @@ from pathlib import Path
 import redback.model_library
 from redback.utils import logger, find_nearest, bands_to_frequency
 from redback.result import RedbackResult
-from redback.constants import day_to_s
 import matplotlib
 
 
@@ -135,7 +134,7 @@ def plot_spectrum(model, parameters, time_to_plot, axes=None, **kwargs):
     model_kwargs['bands'] = 'lsstg'
     output = function(time_to_plot, **model_kwargs)
     lambdas = output.lambdas
-    time_of_output = output.time/day_to_s
+    time_of_output = output.time
 
     #extract spectrum at the times of interest.
     spec = {}

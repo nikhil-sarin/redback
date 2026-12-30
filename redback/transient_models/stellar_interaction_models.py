@@ -246,7 +246,7 @@ def wr_bh_merger(time, redshift, M_star, M_bh, M_fast, M_pre, v_fast, v_slow, al
         fmjy = fmjy.T
         spectra = flux_density_to_spectrum(fmjy, redshift, lambda_observer_frame)
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                           lambdas=lambda_observer_frame,
                                                                           spectra=spectra)
         else:

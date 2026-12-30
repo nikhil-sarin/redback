@@ -340,7 +340,7 @@ def cooling_envelope(time, redshift, mbh_6, stellar_mass, eta, alpha, beta, **kw
             lambda_observer_frame=lambda_observer_frame
         )
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / cc.day_to_s,
                                                                           lambdas=lambda_observer_frame,
                                                                           spectra=spectra)
         else:
@@ -1687,7 +1687,7 @@ def stream_stream_tde(time, redshift, mbh_6, mstar, c1, f, h_r, inc_tcool, del_o
                                      equivalencies=uu.spectral_density(wav=lambda_observer_frame * uu.Angstrom))
         spectra = spectra * (1 + redshift)
         if kwargs['output_format'] == 'spectra':
-            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / cc.day_to_s,
                                                                           lambdas=lambda_observer_frame,
                                                                           spectra=spectra)
         else:

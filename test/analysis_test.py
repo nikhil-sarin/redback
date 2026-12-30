@@ -308,8 +308,8 @@ DummySpectrumOutput = namedtuple("DummySpectrumOutput", ["lambdas", "time", "spe
 def dummy_spectrum_model(time_to_plot, **kwargs):
     # Create an array of wavelengths (in Angstroms)
     lambdas = np.linspace(4000, 7000, 100)
-    # Assume a dummy time array in seconds; for simplicity, create one with the same number of elements as time_to_plot
-    time_array = np.linspace(0, (len(time_to_plot)-1)*86400, len(time_to_plot))
+    # Dummy time array in days matching output_format='spectra'
+    time_array = np.linspace(0, len(time_to_plot) - 1, len(time_to_plot))
     # Dummy spectra: for each time, create a spectrum (here a simple linear ramp)
     spectra = np.tile(np.linspace(1, 100, 100), (len(time_to_plot), 1))
     return DummySpectrumOutput(lambdas=lambdas, time=time_array, spectra=spectra)
@@ -442,6 +442,22 @@ class TestPlotSpectrum(unittest.TestCase):
         self.assertIsNotNone(ax)
         self.assertIn("Wavelength", ax.get_xlabel())
         plt.close(fig)
+
+    def test_plot_spectrum_uses_days_for_real_models(self):
+        cases = [
+            ("arnett", dict(redshift=0.05, f_nickel=0.1, mej=2., kappa=0.1,
+                            kappa_gamma=10., vej=8000., temperature_floor=3000.), np.array([5., 25.])),
+            ("one_component_kilonova_model", dict(redshift=0.01, mej=0.03, vej=0.2,
+                                                  kappa=3., temperature_floor=3000.), np.array([1., 10.])),
+        ]
+        for model, parameters, times in cases:
+            with self.subTest(model=model):
+                fig, tmp_ax = plt.subplots()
+                ax = plot_spectrum(model, parameters, times, axes=tmp_ax)
+                lines = ax.get_lines()
+                self.assertEqual(len(lines), 2)
+                self.assertFalse(np.allclose(lines[0].get_ydata(), lines[1].get_ydata(), rtol=1e-3, atol=0))
+                plt.close(fig)
 
 class TestPlotGPLightcurves(unittest.TestCase):
     @patch('redback.utils.bands_to_frequency', side_effect=dummy_bands_to_frequency)
