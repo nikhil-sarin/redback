@@ -462,5 +462,35 @@ class TestStrongExtinction(unittest.TestCase):
                     self.assertTrue(np.all(np.isfinite(mags)))
 
 
+class TestExtinctionSpectraOutput(unittest.TestCase):
+
+    def test_spectra_output(self):
+        from redback.transient_models import extinction_models, supernova_models
+        parameters = dict(redshift=0.05, f_nickel=0.1, mej=2., kappa=0.1, kappa_gamma=10., vej=8000., temperature_floor=3000.)
+        time = np.array([10.])
+        plain = supernova_models.arnett(time, output_format='spectra', **parameters)
+        extincted = extinction_models.extinction_with_supernova_base_model(
+            time, av_host=1., base_model='arnett', output_format='spectra', **parameters)
+        ratio = np.asarray(getattr(extincted.spectra, 'value', extincted.spectra))[50] / plain.spectra.value[50]
+        index = np.argmin(np.abs(plain.lambdas / 1.05 - 5500.))
+        self.assertAlmostEqual(-2.5 * np.log10(ratio[index]), 1., delta=0.05)
+        np.testing.assert_array_equal(extincted.time, plain.time)
+
+    def test_spectra_output_finite_on_default_wavelength_grid(self):
+        from redback.transient_models import extinction_models
+        parameters = dict(
+            redshift=0.5, f_nickel=0.1, mej=2., kappa=0.1,
+            kappa_gamma=10., vej=8000., temperature_floor=3000.)
+        time = np.array([5., 15.])
+        for av_host, av_mw in [(5., 0.), (0., 5.), (5., 5.), (15., 15.)]:
+            with self.subTest(av_host=av_host, av_mw=av_mw):
+                spec = extinction_models.extinction_with_supernova_base_model(
+                    time, av_host=av_host, av_mw=av_mw, base_model='arnett',
+                    output_format='spectra', **parameters)
+                values = np.asarray(getattr(spec.spectra, 'value', spec.spectra))
+                self.assertTrue(np.all(np.isfinite(values)))
+                self.assertTrue(np.all(values >= 0.))
+
+
 if __name__ == '__main__':
     unittest.main()

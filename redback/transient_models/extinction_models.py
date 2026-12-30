@@ -1,3 +1,4 @@
+from collections import namedtuple
 from inspect import isfunction
 import numpy as np
 import redback.utils
@@ -234,6 +235,10 @@ def _evaluate_extinction_model(time, av_host, av_mw=0.0, model_type=None, **kwar
             mw_law=mw_law,
             **kwargs
         )
+
+        if kwargs['output_format'] == 'spectra':
+            return namedtuple('output', ['time', 'lambdas', 'spectra'])(
+                time=time_observer_frame, lambdas=lambdas, spectra=flux_density)
 
         return sed.get_correct_output_format_from_spectra(
             time=time_obs,
