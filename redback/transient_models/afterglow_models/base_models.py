@@ -2359,7 +2359,11 @@ def afterglow_models_sed(time, **kwargs):
     lambda_observer_frame = kwargs.get('lambda_array', np.geomspace(100, 60000, 150))
     frequency = lambda_to_nu(lambda_observer_frame)
     max_time = np.maximum(time.max(), 100)
-    time_observer_frame = np.geomspace(0.1, max_time, 100)
+    # Start the grid before the first requested epoch; the spline does not extrapolate.
+    positive_times = np.atleast_1d(time)[np.atleast_1d(time) > 0]
+    min_time = min(0.1, 0.9 * positive_times.min()) if positive_times.size else 0.1
+    n_time = max(100, int(np.ceil(100 * np.log10(max_time / min_time) / 3.0)))
+    time_observer_frame = np.geomspace(min_time, max_time, n_time)
     times_mesh, frequency_mesh = np.meshgrid(time_observer_frame, frequency)
     temp_kwargs['frequency'] = frequency_mesh
     temp_kwargs['output_format'] = 'flux_density'

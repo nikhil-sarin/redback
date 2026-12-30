@@ -3504,5 +3504,106 @@ class TestTDEAnalyticalVectorisedSED(unittest.TestCase):
             np.testing.assert_allclose(fast.spectra.value, loop.spectra.value, rtol=1e-12)
 
 
+class TestShockCoolingEarlyTimes(unittest.TestCase):
+    """Compare the first day of shock cooling with a direct evaluation of the analytic model."""
+    time = np.array([0.03, 0.05, 0.1, 0.2, 0.4, 0.8, 3.])
+
+    def test_morag_and_sapir_waxman(self):
+        import astropy.units as uu
+        from astropy.cosmology import Planck18
+        from redback.sed import blackbody_to_flux_density
+        from redback.transient_models import shock_powered_models as sp
+        parameters = dict(v_shock=1e4, m_env=1., f_rho_m=5., radius=5., kappa=0.34)
+        distance = Planck18.luminosity_distance(0.01).cgs.value
+        for model, engine in [(sp.shockcooling_morag, sp._shockcooling_morag),
+                              (sp.shockcooling_sapirandwaxman, sp._shockcooling_sapirandwaxman)]:
+            output = engine(self.time / 1.01, 1e9, 1., 5., 5e13, 0.34)
+            expected = 1.01 * blackbody_to_flux_density(
+                output.t_photosphere, output.r_photosphere, distance, 6e14 * 1.01).to(uu.mJy).value
+            flux = model(self.time, redshift=0.01, output_format='flux_density', frequency=6e14, **parameters)
+            np.testing.assert_allclose(flux, expected, rtol=0.01)
+            magnitude = model(self.time, redshift=0.01, output_format='magnitude', bands='sdssg', **parameters)
+            offset = magnitude + 2.5 * np.log10(expected / 3.631e6)
+            self.assertLess(np.ptp(offset), 0.1)
+
+    def test_piro_magnitudes_before_two_hours(self):
+        from redback.transient_models.shock_powered_models import shock_cooling
+        parameters = dict(redshift=0.01, log10_mass=-1., log10_radius=13., log10_energy=50.)
+        flux = shock_cooling(self.time[:4], output_format='flux_density', frequency=4.87e14, **parameters)
+        magnitude = shock_cooling(self.time[:4], output_format='magnitude', bands='sdssr', **parameters)
+        np.testing.assert_allclose(magnitude, -2.5 * np.log10(flux / 3.631e6), atol=0.05)
+
+    def test_user_time_temp_takes_precedence(self):
+        from redback.transient_models import shock_powered_models as sp
+        parameters = dict(redshift=0.01, v_shock=1e4, m_env=1., f_rho_m=5., radius=5., kappa=0.34)
+        custom_grid = np.linspace(0.05, 10., 25)
+        coarse_grid = np.linspace(0.01, 60., 100)
+        for model in (sp.shockcooling_morag, sp.shockcooling_sapirandwaxman):
+            spec = model(self.time, output_format='spectra', time_temp=custom_grid, **parameters)
+            np.testing.assert_allclose(spec.time, custom_grid * 1.01)
+            default_fd = model(np.array([0.2]), output_format='flux_density', frequency=6e14, **parameters)
+            custom_fd = model(np.array([0.2]), output_format='flux_density', frequency=6e14,
+                              time_temp=coarse_grid, **parameters)
+            self.assertGreater(custom_fd[0] / default_fd[0], 1.5)
+
+
+class TestAfterglowSEDEarlyTimes(unittest.TestCase):
+
+    def test_magnitudes_before_a_tenth_of_a_day(self):
+        try:
+            import afterglowpy  # noqa: F401
+        except ImportError:
+            self.skipTest('afterglowpy is not installed')
+        from redback.transient_models.afterglow_models import afterglow_models_sed, tophat
+        time = np.array([0.003, 0.01, 0.03, 0.1, 1.])
+        parameters = dict(redshift=1., thv=0., loge0=52., thc=0.1, logn0=0., p=2.3, logepse=-1., logepsb=-2.,
+                          ksin=1., g0=1000.)
+        direct = tophat(time, output_format='magnitude', frequency=4.87e14, **parameters)
+        banded = afterglow_models_sed(time, base_model='tophat', output_format='magnitude', bands='sdssr', **parameters)
+        np.testing.assert_allclose(banded, direct, atol=0.03)
+
+    def test_late_epochs_unchanged_when_early_times_included(self):
+        try:
+            import afterglowpy  # noqa: F401
+        except ImportError:
+            self.skipTest('afterglowpy is not installed')
+        from redback.transient_models.afterglow_models import afterglow_models_sed
+        late = np.array([0.5, 1., 5., 20., 50.])
+        with_early = np.concatenate([[1e-4, 1e-3, 0.01], late])
+        parameters = dict(redshift=1., thv=0., loge0=52., thc=0.1, logn0=0., p=2.3, logepse=-1., logepsb=-2.,
+                          ksin=1., g0=1000.)
+        mag_late_only = afterglow_models_sed(late, base_model='tophat', output_format='magnitude',
+                                             bands='sdssr', **parameters)
+        mag_with_early = afterglow_models_sed(with_early, base_model='tophat', output_format='magnitude',
+                                              bands='sdssr', **parameters)[-len(late):]
+        np.testing.assert_allclose(mag_with_early, mag_late_only, atol=0.005)
+
+
+class TestAfterglowKilonovaSEDFluxDensity(unittest.TestCase):
+
+    def test_flux_density_and_magnitude_with_frequency_and_early_times(self):
+        try:
+            import afterglowpy  # noqa: F401
+        except ImportError:
+            self.skipTest('afterglowpy is not installed')
+        from redback.model_library import all_models_dict
+        time = np.array([0.003, 0.01, 0.1, 1., 3.])
+        afterglow = dict(thv=0.3, loge0=50., thc=0.1, logn0=-2., p=2.3, logepse=-1., logepsb=-2., ksin=1., g0=1000.)
+        kilonova = dict(mej_1=0.02, vej_1=0.2, kappa_1=1., temperature_floor_1=3000.,
+                        mej_2=0.02, vej_2=0.15, kappa_2=3., temperature_floor_2=3000.,
+                        mej_3=0.01, vej_3=0.1, kappa_3=10., temperature_floor_3=2000., kappa_gamma=10.)
+        kwargs = dict(redshift=0.01, output_format='flux_density', frequency=5e14)
+        expected = (all_models_dict['tophat'](time, **afterglow, **kwargs)
+                    + all_models_dict['mosfit_kilonova'](time, **kilonova, **kwargs))
+        combined = all_models_dict['afterglow_kilonova_sed'](time, av=0., **afterglow, **kilonova, **kwargs)
+        self.assertTrue(np.all(np.isfinite(combined)))
+        self.assertTrue(np.all(combined > 0))
+        np.testing.assert_allclose(combined, expected, rtol=0.03)
+        mag_kwargs = dict(redshift=0.01, output_format='magnitude', frequency=5e14)
+        mag = all_models_dict['afterglow_kilonova_sed'](time, av=0., **afterglow, **kilonova, **mag_kwargs)
+        self.assertIs(type(mag), np.ndarray)
+        np.testing.assert_allclose(mag, -2.5 * np.log10(expected / 3.631e6), atol=0.05)
+
+
 if __name__ == '__main__':
     unittest.main()
