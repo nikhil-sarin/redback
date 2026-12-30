@@ -397,3 +397,36 @@ class TestGetPromptPriors(unittest.TestCase):
         # Should not raise an error, just return None
         result = priors.get_prompt_priors('other_model', times, y, yerr)
         self.assertIsNone(result)
+
+
+class TestPromptPriorRates(unittest.TestCase):
+
+    def test_true_count_rates_are_inside_the_prior(self):
+        times = np.arange(200) * 0.064
+        counts = np.round((1000. + 5000. * np.exp(-0.5 * (times - 6.) ** 2)) * 0.064)
+        yerr = np.sqrt(counts)
+        scalar_result = priors.get_priors(
+            'gaussian_prompt', times=times, y=counts, yerr=yerr, dt=0.064)
+        array_result = priors.get_priors(
+            'gaussian_prompt', times=times, y=counts, yerr=yerr, dt=np.full(200, 0.064))
+        for result in [scalar_result, array_result]:
+            self.assertLess(result['amplitude'].minimum, 5000.)
+            self.assertGreater(result['amplitude'].maximum, 5000.)
+            self.assertLess(result['background_rate'].minimum, 1010.)
+            self.assertGreater(result['background_rate'].maximum, 1000.)
+        for key in ['amplitude', 'background_rate']:
+            self.assertAlmostEqual(scalar_result[key].minimum, array_result[key].minimum)
+            self.assertAlmostEqual(scalar_result[key].maximum, array_result[key].maximum)
+
+    def test_non_uniform_dt_array(self):
+        dt = np.array([1.024, 1.024, 0.064, 0.064, 0.064, 1.024])
+        times = np.cumsum(dt) - 0.5 * dt
+        rates = np.array([1000., 1000., 3000., 6000., 3000., 1000.])
+        counts = rates * dt
+        yerr = np.sqrt(counts)
+        result = priors.get_priors(
+            'gaussian_prompt', times=times, y=counts, yerr=yerr, dt=dt)
+        self.assertAlmostEqual(result['amplitude'].minimum, np.min(yerr / dt))
+        self.assertAlmostEqual(result['amplitude'].maximum, 6000.)
+        self.assertAlmostEqual(result['background_rate'].minimum, 1000.)
+        self.assertAlmostEqual(result['background_rate'].maximum, 6000.)

@@ -172,8 +172,9 @@ def get_priors(model, times=None, y=None, yerr=None, dt=None, constraint=False, 
             yerr = np.array([1, 1e3])
         if dt is None:
             dt = np.ones(len(times))
-        rate = y * dt
-        priors = prompt_prior_functions[model](times=times, y=rate, yerr=yerr)
+        # The prompt models multiply a rate by dt, so the amplitudes are counts per unit time.
+        rate = np.asarray(y) / dt
+        priors = prompt_prior_functions[model](times=times, y=rate, yerr=np.asarray(yerr) / dt)
         priors['background_rate'] = bilby.core.prior.LogUniform(minimum=np.min(rate), maximum=np.max(rate),
                                                                 name='background_rate')
         if constraint:
