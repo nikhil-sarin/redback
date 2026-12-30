@@ -326,7 +326,7 @@ def afterglow_kilonova_sed(time, redshift, av, **model_kwargs):
                 lambda_to_eval = np.ones(len(time)) * lambda_to_eval
             flux_interpolator = RegularGridInterpolator(
                 (time_observer_frame, lambda_observer_frame),
-                spectra.value,
+                fmjy.value,
                 bounds_error=False,
                 fill_value=0.0
             )
@@ -334,7 +334,7 @@ def afterglow_kilonova_sed(time, redshift, av, **model_kwargs):
             if model_kwargs['output_format'] == 'flux_density':
                 return flux_density_interp
             elif model_kwargs['output_format'] == 'magnitude':
-                return calc_ABmag_from_flux_density(flux_density_interp)
+                return calc_ABmag_from_flux_density(flux_density_interp).value
             else:
                 raise ValueError("Output format must be 'flux_density' or 'magnitude' when providing 'frequency'.")
         else:

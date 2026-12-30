@@ -3547,7 +3547,6 @@ class TestShockCoolingEarlyTimes(unittest.TestCase):
             self.assertGreater(custom_fd[0] / default_fd[0], 1.5)
 
 
-
 class TestAfterglowSEDEarlyTimes(unittest.TestCase):
 
     def test_magnitudes_before_a_tenth_of_a_day(self):
@@ -3579,6 +3578,31 @@ class TestAfterglowSEDEarlyTimes(unittest.TestCase):
                                               bands='sdssr', **parameters)[-len(late):]
         np.testing.assert_allclose(mag_with_early, mag_late_only, atol=0.005)
 
+
+class TestAfterglowKilonovaSEDFluxDensity(unittest.TestCase):
+
+    def test_flux_density_and_magnitude_with_frequency_and_early_times(self):
+        try:
+            import afterglowpy  # noqa: F401
+        except ImportError:
+            self.skipTest('afterglowpy is not installed')
+        from redback.model_library import all_models_dict
+        time = np.array([0.003, 0.01, 0.1, 1., 3.])
+        afterglow = dict(thv=0.3, loge0=50., thc=0.1, logn0=-2., p=2.3, logepse=-1., logepsb=-2., ksin=1., g0=1000.)
+        kilonova = dict(mej_1=0.02, vej_1=0.2, kappa_1=1., temperature_floor_1=3000.,
+                        mej_2=0.02, vej_2=0.15, kappa_2=3., temperature_floor_2=3000.,
+                        mej_3=0.01, vej_3=0.1, kappa_3=10., temperature_floor_3=2000., kappa_gamma=10.)
+        kwargs = dict(redshift=0.01, output_format='flux_density', frequency=5e14)
+        expected = (all_models_dict['tophat'](time, **afterglow, **kwargs)
+                    + all_models_dict['mosfit_kilonova'](time, **kilonova, **kwargs))
+        combined = all_models_dict['afterglow_kilonova_sed'](time, av=0., **afterglow, **kilonova, **kwargs)
+        self.assertTrue(np.all(np.isfinite(combined)))
+        self.assertTrue(np.all(combined > 0))
+        np.testing.assert_allclose(combined, expected, rtol=0.03)
+        mag_kwargs = dict(redshift=0.01, output_format='magnitude', frequency=5e14)
+        mag = all_models_dict['afterglow_kilonova_sed'](time, av=0., **afterglow, **kilonova, **mag_kwargs)
+        self.assertIs(type(mag), np.ndarray)
+        np.testing.assert_allclose(mag, -2.5 * np.log10(expected / 3.631e6), atol=0.05)
 
 
 if __name__ == '__main__':
