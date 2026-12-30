@@ -10,6 +10,22 @@ from astropy.cosmology import Planck18 as cosmo  # noqa
 from redback.utils import calc_kcorrected_properties, citation_wrapper, lambda_to_nu, get_optimal_time_array
 
 
+def _shock_cooling_time_grid(time, redshift, t_min=0.01, t_max=60., resolution=300):
+    """
+    Logarithmic source-frame grid that covers all requested positive epochs. Shock cooling evolves on timescales
+    of hours, which a linear grid does not resolve.
+
+    :param time: observer-frame times in days
+    :param redshift: source redshift
+    :return: source-frame time grid in days
+    """
+    source_time = np.atleast_1d(np.asarray(time, dtype=float)) / (1. + redshift)
+    source_time = source_time[source_time > 0]
+    if source_time.size:
+        t_min = min(t_min, 0.9 * source_time.min())
+        t_max = max(t_max, 1.1 * source_time.max())
+    return get_optimal_time_array(t_min, t_max, resolution)
+
 def _shockcooling_morag(time, v_shock, m_env, f_rho_m, radius, kappa):
     """
     Compute shock‑cooling parameters from the model of Morag, Sapir, & Waxman.
@@ -184,7 +200,9 @@ def shockcooling_morag(time, redshift, v_shock, m_env, f_rho_m, radius, kappa, *
     radius = radius * 1e13
     cosmology = kwargs.get('cosmology', cosmo)
     dl = cosmology.luminosity_distance(redshift).cgs.value
-    time_temp = kwargs.get('time_temp', np.linspace(0.01, 60, 100))
+    time_temp = kwargs.get('time_temp')
+    if time_temp is None:
+        time_temp = _shock_cooling_time_grid(time, redshift)
     time_obs = time
     output = _shockcooling_morag(time_temp, v_shock, m_env, f_rho_m, radius, kappa)
     if kwargs['output_format'] == 'namedtuple':
@@ -430,7 +448,9 @@ def shockcooling_sapirandwaxman(time, redshift, v_shock, m_env, f_rho_m, radius,
     radius = radius * 1e13
     cosmology = kwargs.get('cosmology', cosmo)
     dl = cosmology.luminosity_distance(redshift).cgs.value
-    time_temp = kwargs.get('time_temp', np.linspace(0.01, 60, 100))
+    time_temp = kwargs.get('time_temp')
+    if time_temp is None:
+        time_temp = _shock_cooling_time_grid(time, redshift)
     time_obs = time
     output = _shockcooling_sapirandwaxman(time_temp, v_shock, m_env, f_rho_m, radius, kappa, nn=n, RW=RW)
     if kwargs['output_format'] == 'namedtuple':
@@ -765,10 +785,10 @@ def shock_cooling(time, redshift, log10_mass, log10_radius, log10_energy, **kwar
             frequency=frequency[emitting]).to(uu.mJy).value
         return flux_density * (1 + redshift)
     else:
-        time_temp = get_optimal_time_array(1e-1, 30, 100)
+        time_temp = _shock_cooling_time_grid(time_obs, redshift, t_max=30.)
         lambda_observer_frame = kwargs.get('lambda_array', np.geomspace(100, 60000, 100))
 
-        time_observer_frame = time_temp
+        time_observer_frame = time_temp * (1. + redshift)
         frequency, time = calc_kcorrected_properties(frequency=lambda_to_nu(lambda_observer_frame),
                                                      redshift=redshift, time=time_observer_frame)
         output = _shock_cooling(time=time * cc.day_to_s, mass=mass, radius=radius, energy=energy, **kwargs)
