@@ -84,7 +84,7 @@ class TestPhaseModels(unittest.TestCase):
                 np.array([60001.0]), 60000.0, 0.3, output_format="flux_density")
         np.testing.assert_array_equal(result, [5.0])
         self.assertEqual("stellar_interaction", helper.call_args.kwargs["model_type"])
-        self.assertEqual(0.3, helper.call_args.kwargs["av"])
+        self.assertEqual(0.3, helper.call_args.kwargs["av_host"])
 
     def test_t0_with_extinction_masks_values_and_marks_pre_start_epochs(self):
         extinction_model = unittest.mock.Mock(return_value=np.array([2.0, 3.0]))
@@ -180,6 +180,41 @@ class TestPhaseModels(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "valid base model"):
             phase_models._t0_afterglowpy_flux_density_model(
                 np.array([3.0]), burst_start=2.0, base_model=object())
+
+
+class TestPhaseModelOutputs(unittest.TestCase):
+    supernova = dict(redshift=0.05, f_nickel=0.1, mej=2., kappa=0.1, kappa_gamma=10., vej=8000.,
+                     temperature_floor=3000., base_model='arnett', output_format='magnitude')
+
+    def test_epochs_before_t0_keep_their_position(self):
+        from redback.transient_models import phase_models
+        # Data grouped by band: every band has its own epoch before t0.
+        time = np.array([58999., 59010., 59020., 58998., 59012., 59022.])
+        bands = np.array(['sdssg'] * 3 + ['sdssr'] * 3)
+        order = np.argsort(time)
+        for model, extra in [(phase_models.t0_base_model, {}),
+                             (phase_models.t0_supernova_extinction, dict(av_host=0.3))]:
+            grouped = model(time, t0=59000., bands=bands, **self.supernova, **extra)
+            ordered = model(time[order], t0=59000., bands=bands[order], **self.supernova, **extra)
+            np.testing.assert_allclose(grouped[order], ordered)
+
+    def test_stellar_interaction_extinction(self):
+        from redback.transient_models.phase_models import t0_stellar_interaction_extinction
+        parameters = dict(redshift=0.01, M_star=10., M_bh=10., M_fast=0.1, M_pre=1., v_fast=0.1, v_slow=3000.,
+                          alpha=0.1, eta=0.01, temperature_floor=3000.)
+        result = t0_stellar_interaction_extinction(
+            np.array([58999., 59003.]), t0=59000., av=0.1, base_model='wr_bh_merger',
+            output_format='flux_density', frequency=5e14, **parameters)
+        self.assertEqual(result[0], 0.)
+        self.assertGreater(result[1], 0.)
+
+    def test_dust_to_gas_model_returns_flux_density(self):
+        from redback.transient_models.phase_models import t0_afterglow_extinction_model_d2g
+        with patch('redback.transient_models.extinction_models.extinction_with_afterglow_base_model',
+                   return_value=np.array([0.5])):
+            result = t0_afterglow_extinction_model_d2g(
+                np.array([59001.]), lognh=21., factor=2.21, t0=59000., output_format='flux_density')
+        np.testing.assert_array_equal(result, [0.5])
 
 
 if __name__ == "__main__":

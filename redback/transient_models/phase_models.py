@@ -7,7 +7,7 @@ import astropy.units as uu
 from redback.constants import *
 from redback.transient_models import extinction_models
 from redback.transient_models import integrated_flux_afterglow_models as infam
-from redback.utils import calc_ABmag_from_flux_density, calc_flux_density_from_ABmag, citation_wrapper
+from redback.utils import calc_ABmag_from_flux_density, citation_wrapper
 from collections import namedtuple
 
 extinction_model_functions = {'supernova':extinction_models.extinction_with_supernova_base_model,
@@ -52,16 +52,13 @@ def t0_base_model(time, t0, **kwargs):
     time = (time - t0).to(uu.day).value
     valid_time = time >= 0.0
     transient_time = time[valid_time]
-    bad_time = time[~valid_time]
     if kwargs['base_model'] in ['thin_shell_supernova', 'homologous_expansion_supernova']:
         kwargs['base_model'] = kwargs.get('submodel', 'arnett_bolometric')
     temp_kwargs = _mask_per_epoch_kwargs(kwargs, valid_time)
     output_real = function(transient_time, **temp_kwargs)
-    if kwargs['output_format'] == 'magnitude':
-        output_fake = np.zeros(len(bad_time)) + 1000
-    else:
-        output_fake = np.zeros(len(bad_time))
-    output = np.concatenate((output_fake, output_real))
+    # Fill by mask: the epochs before t0 are not necessarily the first elements.
+    output = np.full(len(time), 1000. if kwargs['output_format'] == 'magnitude' else 0.)
+    output[valid_time] = output_real
     return output
 
 
@@ -87,15 +84,13 @@ def _t0_with_extinction(time, t0, av_host, model_type='supernova', **kwargs):
     time = (time - t0).to(uu.day).value
     valid_time = time >= 0.0
     transient_time = time[valid_time]
-    bad_time = time[~valid_time]
     temp_kwargs = _mask_per_epoch_kwargs(kwargs, valid_time)
     output_real = function(transient_time, av_host=av_host, **temp_kwargs)
-    if kwargs['output_format'] == 'magnitude':
-        output_fake = np.zeros(len(bad_time)) + 5000
-    else:
-        output_fake = np.zeros(len(bad_time))
+    # Fill by mask: the epochs before t0 are not necessarily the first elements.
+    observable = np.full(len(time), 5000. if kwargs['output_format'] == 'magnitude' else 0.)
+    observable[valid_time] = output_real
     output.time = time
-    output.observable = np.concatenate((output_fake, output_real))
+    output.observable = observable
     return output
 
 @citation_wrapper('redback')
@@ -237,7 +232,7 @@ def t0_stellar_interaction_extinction(time, t0, av, **kwargs):
         and r_v, default is 3.1
     :return: flux_density or magnitude depending on kwargs['output_format']
     """
-    summary = _t0_with_extinction(time=time, t0=t0, av=av, model_type='stellar_interaction', **kwargs)
+    summary = _t0_with_extinction(time=time, t0=t0, av_host=av, model_type='stellar_interaction', **kwargs)
     return summary.observable    
 
 @citation_wrapper('https://ui.adsabs.harvard.edu/abs/2021arXiv210601556S/abstract')
@@ -254,12 +249,9 @@ def t0_afterglow_extinction_model_d2g(time, lognh, factor, **kwargs):
     t0 = Time(t0, format='mjd')
     time = Time(np.asarray(time, dtype=float), format='mjd')
     time = (time - t0).to(uu.day).value
-    magnitude = extinction_models.extinction_afterglow_galactic_dust_to_gas_ratio(time=time, lognh=lognh,
-                                                                                  factor=factor, **kwargs)
-    if kwargs['output_format'] == 'flux_density':
-        return calc_flux_density_from_ABmag(magnitude).value
-    elif kwargs['output_format'] == 'magnitude':
-        return magnitude
+    # The extinction model already returns the requested output format.
+    return extinction_models.extinction_afterglow_galactic_dust_to_gas_ratio(
+        time=time, lognh=lognh, factor=factor, **kwargs)
 
 @citation_wrapper('https://ui.adsabs.harvard.edu/abs/2021arXiv210601556S/abstract')
 def _t0_thin_shell_predeceleration(time, **kwargs):
