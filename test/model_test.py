@@ -2575,7 +2575,8 @@ class TestOptimalTimeArray(unittest.TestCase):
         self.assertTrue(np.all(flux > 0))
         self.assertTrue(np.all(np.diff(flux) < 0))
         spectra = two_component_kilonova_model(time, output_format='spectra', **parameters)
-        self.assertGreater(spectra.time[-1], 60 * 86400)
+        self.assertGreater(spectra.time[-1], 60)
+        self.assertLess(spectra.time[-1], 1000)
 
     def test_kilonova_diffusion_matches_arnett_calculation(self):
         from redback.transient_models.kilonova_models import _kilonova_diffusion_luminosity
@@ -3502,6 +3503,58 @@ class TestTDEAnalyticalVectorisedSED(unittest.TestCase):
                 sed=_LoopedCutoffBlackbody, **params)
             self.assertEqual(fast.spectra.shape, (300, len(lambda_array)))
             np.testing.assert_allclose(fast.spectra.value, loop.spectra.value, rtol=1e-12)
+
+
+class TestSpectraTimesAreInDays(unittest.TestCase):
+    """The extinction wrappers and plot_spectrum use ``output_format='spectra'`` times as days."""
+
+    def test_kilonova_magnitudes_unchanged_by_zero_extinction(self):
+        from redback.model_library import all_models_dict
+        time = np.array([1., 2., 5., 10.])
+        parameters = dict(redshift=0.01, mej=0.03, vej=0.2, kappa=3., temperature_floor=3000.)
+        for model in ['one_component_kilonova_model', 'metzger_kilonova_model']:
+            kwargs = dict(parameters, beta=3.) if model.startswith('metzger') else parameters
+            direct = all_models_dict[model](time, output_format='magnitude', bands='sdssr', **kwargs)
+            wrapped = all_models_dict['extinction_with_kilonova_base_model'](
+                time, av_host=0., base_model=model, output_format='magnitude', bands='sdssr', **kwargs)
+            np.testing.assert_allclose(wrapped, direct, atol=1e-6)
+
+    def test_other_affected_models_return_spectra_times_in_days(self):
+        from redback.model_library import all_models_dict
+        time = np.array([1., 5.])
+        cases = [
+            ('basic_mergernova', dict(
+                redshift=0.01, mej=0.01, beta=0.3, ejecta_radius=1e10, kappa=1., n_ism=1e-3,
+                p0=1., bp=10., mass_ns=1.4, theta_pb=1., thermalisation_efficiency=0.5), 1e4),
+            ('cooling_envelope', dict(
+                redshift=0.01, mbh_6=3., stellar_mass=1., eta=0.05, alpha=0.1, beta=1.), 1e5),
+            ('wr_bh_merger', dict(
+                redshift=0.01, M_star=10., M_bh=10., M_fast=0.1, M_pre=1., v_fast=0.1,
+                v_slow=3000., alpha=0.1, eta=0.01, temperature_floor=3000.), 1e5),
+        ]
+        for model, params, upper_days in cases:
+            with self.subTest(model=model):
+                spectra = all_models_dict[model](time, output_format='spectra', **params)
+                self.assertLess(spectra.time[-1], upper_days)
+
+    def test_afterglow_kilonova_sed_includes_kilonova_in_days(self):
+        from redback.model_library import all_models_dict
+        time = np.array([1., 2., 5.])
+        afterglow_kwargs = dict(
+            base_model='tophat', thv=0.2, loge0=46.0, thc=0.05, logn0=-4.0,
+            p=2.3, logepse=-2.0, logepsb=-3.0, ksin=1.0, g0=300.0)
+        kilonova_kwargs = dict(
+            base_model='one_component_kilonova_model', mej=0.03, vej=0.2,
+            kappa=3.0, temperature_floor=3000.0)
+        combined = all_models_dict['afterglow_kilonova_sed'](
+            time, redshift=0.01, av=0.0,
+            afterglow_kwargs=afterglow_kwargs,
+            kilonova_kwargs=kilonova_kwargs,
+            output_format='magnitude', bands='sdssr')
+        kilonova_only = all_models_dict['one_component_kilonova_model'](
+            time, redshift=0.01, mej=0.03, vej=0.2, kappa=3.0,
+            temperature_floor=3000.0, output_format='magnitude', bands='sdssr')
+        np.testing.assert_allclose(combined, kilonova_only, atol=0.05)
 
 
 if __name__ == '__main__':

@@ -280,7 +280,7 @@ def _processing_other_formats(dl, output, redshift, time_obs, time_temp, **kwarg
             lambda_observer_frame=lambda_observer_frame
         )
     if kwargs['output_format'] == 'spectra':
-        return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame,
+        return namedtuple('output', ['time', 'lambdas', 'spectra'])(time=time_observer_frame / day_to_s,
                                                                       lambdas=lambda_observer_frame,
                                                                       spectra=spectra)
     else:
