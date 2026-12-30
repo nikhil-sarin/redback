@@ -31,13 +31,16 @@ def skew_exponential(times, amplitude, t_0, tau_rise, tau_fall, **kwargs):
 
 def fred(times, amplitude, psi, tau, delta, **kwargs):
     dt = kwargs.get('dt', 1)
-    frac = (times - delta) / tau
+    # The pulse starts at delta (Norris et al. 2005); frac < 0 would make the exponent positive.
+    frac = np.where(times > delta, (times - delta) / tau, np.nan)
     with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
-        return amplitude * np.exp(-psi * (frac + 1 / frac)) * np.exp(2 * psi) * dt
+        pulse = amplitude * np.exp(-psi * (frac + 1 / frac - 2))
+    return np.where(times > delta, pulse, 0.) * dt
 
 
 def fred_extended(times, amplitude, psi, tau, delta, gamma, nu, **kwargs):
     dt = kwargs.get('dt', 1)
-    frac = (times - delta) / tau
+    frac = np.where(times > delta, (times - delta) / tau, np.nan)
     with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
-        return amplitude * np.exp(-psi ** gamma * frac ** gamma - psi ** nu / frac ** nu) * np.exp(2 * psi) * dt
+        pulse = amplitude * np.exp(-psi ** gamma * frac ** gamma - psi ** nu / frac ** nu + 2 * psi)
+    return np.where(times > delta, pulse, 0.) * dt

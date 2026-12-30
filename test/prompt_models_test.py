@@ -333,3 +333,15 @@ class TestFredExtended(unittest.TestCase):
                 result_extended[finite_mask],
                 rtol=1e-10
             )
+
+
+class TestFredBeforePulse(unittest.TestCase):
+
+    def test_no_emission_before_the_start_time(self):
+        times = np.array([-2., 0., 4., 4.99, 5., 7., 10.])
+        pulse = prompt_models.fred(times, amplitude=1., psi=1., tau=2., delta=5.)
+        extended = prompt_models.fred_extended(times, amplitude=1., psi=1., tau=2., delta=5., gamma=1.5, nu=0.7)
+        for result in [pulse, extended]:
+            np.testing.assert_array_equal(result[:5], 0.)
+            self.assertTrue(np.all(np.isfinite(result)))
+        self.assertAlmostEqual(pulse[5], 1.)
