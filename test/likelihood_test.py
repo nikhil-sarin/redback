@@ -1,6 +1,7 @@
 import bilby.core.prior
 import numpy as np
 import unittest
+import redback
 from unittest import mock
 
 from redback import likelihoods
@@ -1047,6 +1048,43 @@ class GaussianLikelihoodWithUpperLimitsSummaryTest(unittest.TestCase):
             detections=detections_all)
         s = lik.summary()
         self.assertIsNone(s['upper_limit_sigma_levels'])
+
+
+class PoissonLikelihoodBackgroundTest(unittest.TestCase):
+
+    def test_background_only_model_equals_noise_model(self):
+        time = np.arange(6.)
+        dt = np.array([0.1, 1., 0.1, 1., 0.1, 1.])
+        counts = np.array([10, 98, 11, 103, 9, 100])
+
+        def no_source(time, **kwargs):
+            return np.zeros(len(time))
+
+        for integrated in [True, False]:
+            likelihood = redback.likelihoods.PoissonLikelihood(
+                time=time, counts=counts, function=no_source, dt=dt, integrated_rate_function=integrated)
+            value = likelihood.log_likelihood(dict(background_rate=100.))
+            self.assertAlmostEqual(value, likelihood.noise_log_likelihood())
+            self.assertGreater(value, likelihood.log_likelihood(dict(background_rate=50.)))
+
+    def test_unit_dt_unchanged(self):
+        time = np.arange(6.)
+        counts = np.array([15, 25, 35, 30, 20, 15])
+        source = np.array([5., 15., 25., 20., 10., 5.])
+
+        def constant_source(time, **kwargs):
+            return source * kwargs.get('dt', 1.)
+
+        def rate_source(time, **kwargs):
+            return source
+
+        for dt in [1.0, np.ones(len(time))]:
+            for integrated, func in [(True, constant_source), (False, rate_source)]:
+                likelihood = redback.likelihoods.PoissonLikelihood(
+                    time=time, counts=counts, function=func, dt=dt, integrated_rate_function=integrated)
+                value = likelihood.log_likelihood(dict(background_rate=10.))
+                expected = likelihood._poisson_log_likelihood(rate=source + 10.)
+                self.assertAlmostEqual(value, expected)
 
 
 if __name__ == '__main__':

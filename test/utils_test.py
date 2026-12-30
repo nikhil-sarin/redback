@@ -1638,3 +1638,32 @@ class TestSEDErrorHandling(unittest.TestCase):
         with self.assertRaises(ValueError) as context:
             sed._bandflux_single_redback(mock_model, mock_band, time_or_phase)
         self.assertIn('outside spectral range', str(context.exception))
+
+
+class TestBinTTEsCompleteBins(unittest.TestCase):
+
+    def test_keeps_last_complete_bin_on_exact_edge(self):
+        ttes = np.linspace(0., 10., 101)
+        times, counts = utils.bin_ttes(ttes, 1.0)
+        self.assertEqual(len(times), 10)
+        self.assertEqual(np.sum(counts), 101)
+        np.testing.assert_allclose(times, np.arange(0.5, 10., 1.0))
+
+        # Float step where (ttes[-1] - ttes[0]) / bin_size is 2.9999999999999996
+        ttes_float = np.array([0.0, 0.05, 0.15, 0.25, 0.3])
+        times_f, counts_f = utils.bin_ttes(ttes_float, 0.1)
+        self.assertEqual(len(times_f), 3)
+        self.assertEqual(np.sum(counts_f), 5)
+
+    def test_drops_partial_final_bin(self):
+        ttes = np.array([0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.2, 3.4])
+        times, counts = utils.bin_ttes(ttes, 1.0)
+        self.assertEqual(len(times), 3)
+        np.testing.assert_allclose(times, [0.5, 1.5, 2.5])
+        np.testing.assert_array_equal(counts, [2, 2, 3])
+
+        ttes_long = np.linspace(0., 10.4, 105)
+        times_l, counts_l = utils.bin_ttes(ttes_long, 1.0)
+        self.assertEqual(len(times_l), 10)
+        self.assertAlmostEqual(times_l[-1], 9.5)
+        self.assertEqual(np.sum(counts_l), np.sum(ttes_long <= 10.0))

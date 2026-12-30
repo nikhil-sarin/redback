@@ -1040,13 +1040,16 @@ def cdf(x, plot=True, *args, **kwargs):
 
 def bin_ttes(ttes, bin_size):
     """
-    Bin TimeTaggedEvents into bins of size bin_size
+    Bin TimeTaggedEvents into complete bins of size bin_size starting at ``ttes[0]``.
+    Any trailing partial bin shorter than ``bin_size`` is dropped so every returned
+    bin has full exposure.
 
-    :param ttes: time tagged events
-    :param bin_size: bin sizes
-    :return: times and counts in bins
+    :param ttes: sorted time-tagged events
+    :param bin_size: bin width
+    :return: bin centres and counts in each complete bin
     """
-    counts, bin_edges = np.histogram(ttes, np.arange(ttes[0], ttes[-1], bin_size))
+    n_bins = int(np.floor((ttes[-1] - ttes[0]) / bin_size + 1e-12))
+    counts, bin_edges = np.histogram(ttes, ttes[0] + bin_size * np.arange(n_bins + 1))
     times = np.array([bin_edges[i] + (bin_edges[i + 1] - bin_edges[i]) / 2 for i in range(len(bin_edges) - 1)])
     return times, counts
 
