@@ -136,11 +136,6 @@ def _perform_extinction(flux_density, angstroms, av_host, rv_host, av_mw=0.0, rv
         except Exception as e:
             raise ValueError(f"Error applying {host_law} extinction law: {e}")
 
-        # Cap extreme extinction values
-        if av_host < 10:
-            mask = mag_extinction_host > 10
-            mag_extinction_host[mask] = 0
-
         # Apply host extinction
         flux_extincted = extinction.apply(mag_extinction_host, flux_extincted)
 
@@ -157,11 +152,6 @@ def _perform_extinction(flux_density, angstroms, av_host, rv_host, av_mw=0.0, rv
                 mag_extinction_mw = mw_extinction_func(angstroms, av_mw)
         except Exception as e:
             raise ValueError(f"Error applying {mw_law} extinction law: {e}")
-
-        # Cap extreme extinction values
-        if av_mw < 10:
-            mask = mag_extinction_mw > 10
-            mag_extinction_mw[mask] = 0
 
         # Apply MW extinction
         flux_extincted = extinction.apply(mag_extinction_mw, flux_extincted)
